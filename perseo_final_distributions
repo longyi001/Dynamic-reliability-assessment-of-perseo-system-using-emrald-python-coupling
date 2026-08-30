@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from typing import Dict, Tuple
+
+
+@dataclass(frozen=True)
+class RisingNominalBranch:
+    lower: float
+    upper: float
+    alpha: float
+    baseline_density: float
+    shape_weight: float
+
+    @property
+    def width(self) -> float:
+        return self.upper - self.lower
+
+    def pdf(self, value: float) -> float:
+        if value < self.lower or value > self.upper:
+            return 0.0
+        scaled = (value - self.lower) / self.width
+        return self.baseline_density + (
+            self.shape_weight
+            * self.alpha
+            / self.width
+            * scaled ** (self.alpha - 1.0)
+        )
+
+    def sample(self, rng: random.Random) -> float:
+        uniform_mass = self.baseline_density * self.width
+        if rng.random() < uniform_mass:
+            return rng.uniform(self.lower, self.upper)
+        scaled = rng.random() ** (1.0 / self.alpha)
+        return self.lower + self.width * scaled
+
+
+@dataclass(frozen=True)
+class ContinuousMixtureDistribution:
+    degraded_probability: float
+    degraded_lower: float
+    degraded_upper: float
+    nominal_branch: RisingNominalBranch
+
+    def sample_with_branch(self, rng: random.Random) -> Tuple[float, bool]:
+        degraded_branch = rng.random() < self.degraded_probability
+        if degraded_branch:
+            return rng.uniform(self.degraded_lower, self.degraded_upper), True
+        return self.nominal_branch.sample(rng), False
+
+    def sample(self, rng: random.Random) -> float:
+        value, _ = self.sample_with_branch(rng)
+        return value
+
+    def pdf(self, value: float) -> float:
+        if self.degraded_lower <= value < self.degraded_upper:
+            width = self.degraded_upper - self.degraded_lower
+            return self.degraded_probability / width
+        if self.nominal_branch.lower <= value <= self.nominal_branch.upper:
+            return (1.0 - self.degraded_probability) * self.nominal_branch.pdf(value)
+        return 0.0
+
+
+def _nominal_coefficients(
+    degraded_probability: float,
+    threshold: float,
+    upper: float,
+) -> Tuple[float, float]:
+    baseline_density = degraded_probability / (
+        threshold * (1.0 - degraded_probability)
+    )
+    shape_weight = 1.0 - baseline_density * (upper - threshold)
+    return baseline_density, shape_weight
+
+
+INJECTION_DEGRADED_PROBABILITY = 0.05
+INJECTION_THRESHOLD = 3.9375
+INJECTION_UPPER = 10.0
+INJECTION_ALPHA = 4.0
+(
+    INJECTION_NOMINAL_BASELINE_DENSITY,
+    INJECTION_NOMINAL_SHAPE_WEIGHT,
+) = _nominal_coefficients(
+    INJECTION_DEGRADED_PROBABILITY,
+    INJECTION_THRESHOLD,
+    INJECTION_UPPER,
+)
+
+VALVE_DEGRADED_PROBABILITY = 0.01
+VALVE_THRESHOLD = 0.06
+VALVE_UPPER = 1.0
+VALVE_ALPHA = 4.0
+(
+    VALVE_NOMINAL_BASELINE_DENSITY,
+    VALVE_NOMINAL_SHAPE_WEIGHT,
+) = _nominal_coefficients(
+    VALVE_DEGRADED_PROBABILITY,
+    VALVE_THRESHOLD,
+    VALVE_UPPER,
+)
+
+
+INJECTION_FLOW_DISTRIBUTION = ContinuousMixtureDistribution(
+    degraded_probability=INJECTION_DEGRADED_PROBABILITY,
+    degraded_lower=0.0,
+    degraded_upper=INJECTION_THRESHOLD,
+    nominal_branch=RisingNominalBranch(
+        lower=INJECTION_THRESHOLD,
+        upper=INJECTION_UPPER,
+        alpha=INJECTION_ALPHA,
+        baseline_density=INJECTION_NOMINAL_BASELINE_DENSITY,
+        shape_weight=INJECTION_NOMINAL_SHAPE_WEIGHT,
+    ),
+)
+
+
+VALVE_OPENING_DISTRIBUTION = ContinuousMixtureDistribution(
+    degraded_probability=VALVE_DEGRADED_PROBABILITY,
+    degraded_lower=0.0,
+    degraded_upper=VALVE_THRESHOLD,
+    nominal_branch=RisingNominalBranch(
+        lower=VALVE_THRESHOLD,
+        upper=VALVE_UPPER,
+        alpha=VALVE_ALPHA,
+        baseline_density=VALVE_NOMINAL_BASELINE_DENSITY,
+        shape_weight=VALVE_NOMINAL_SHAPE_WEIGHT,
+    ),
+)
+
+
+def distribution_summary() -> Dict[str, Dict[str, float]]:
+    return {
+        "injection_flow_rate": {
+            "p_degraded": INJECTION_DEGRADED_PROBABILITY,
+            "degraded_support_lower": 0.0,
+            "degraded_support_upper": INJECTION_THRESHOLD,
+            "nominal_support_lower": INJECTION_THRESHOLD,
+            "nominal_support_upper": INJECTION_UPPER,
+            "alpha": INJECTION_ALPHA,
+            "h": INJECTION_NOMINAL_BASELINE_DENSITY,
+            "k": INJECTION_NOMINAL_SHAPE_WEIGHT,
+        },
+        "valve_open_ratio": {
+            "p_degraded": VALVE_DEGRADED_PROBABILITY,
+            "degraded_support_lower": 0.0,
+            "degraded_support_upper": VALVE_THRESHOLD,
+            "nominal_support_lower": VALVE_THRESHOLD,
+            "nominal_support_upper": VALVE_UPPER,
+            "alpha": VALVE_ALPHA,
+            "h": VALVE_NOMINAL_BASELINE_DENSITY,
+            "k": VALVE_NOMINAL_SHAPE_WEIGHT,
+        },
+    }
