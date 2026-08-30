@@ -1,0 +1,2126 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import copy
+import csv
+import html
+import json
+import logging
+import math
+import random
+import uuid
+import xml.etree.ElementTree as ET
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+from perseo_final_distributions import INJECTION_FLOW_DISTRIBUTION, VALVE_OPENING_DISTRIBUTION
+
+try:
+    import slixmpp  # type: ignore
+except ImportError:  # pragma: no cover - optional dependency for coupled mode
+    slixmpp = None
+
+
+LOGGER = logging.getLogger("perseo_emrald")
+
+
+def clamp(value: float, lower: float, upper: float) -> float:
+    return max(lower, min(upper, value))
+
+
+def deep_update(base: Dict[str, Any], updates: Dict[str, Any]) -> Dict[str, Any]:
+    merged = dict(base)
+    for key, value in updates.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = deep_update(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def parse_json_like(value: Any) -> Dict[str, Any]:
+    if value is None:
+        return {}
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        return json.loads(value)
+    return {}
+
+
+def parse_emrald_time(value: Any) -> Optional[float]:
+    if value in (None, ""):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+
+    # Support EMRALD runtime strings such as 1.00:00:00 or 00:00:00.500
+    if ":" in text:
+        day_part = 0.0
+        time_part = text
+        if "." in text:
+            maybe_days, maybe_time = text.split(".", 1)
+            if ":" in maybe_time and maybe_days.isdigit():
+                day_part = float(maybe_days)
+                time_part = maybe_time
+        pieces = time_part.split(":")
+        if len(pieces) == 3:
+            hours = float(pieces[0])
+            minutes = float(pieces[1])
+            seconds = float(pieces[2])
+            return day_part * 86400.0 + hours * 3600.0 + minutes * 60.0 + seconds
+
+    # Support EMRALD duration strings such as P1D, P0DT1H, PT30S.
+    if not text.startswith("P"):
+        raise ValueError(f"Unsupported EMRALD time format: {text}")
+
+    body = text[1:]
+    days = hours = minutes = seconds = 0.0
+    if "T" in body:
+        date_part, time_part = body.split("T", 1)
+    else:
+        date_part, time_part = body, ""
+
+    if date_part.endswith("D"):
+        days_text = date_part[:-1] or "0"
+        days = float(days_text)
+    elif date_part:
+        raise ValueError(f"Unsupported EMRALD date duration: {text}")
+
+    remaining = time_part
+    for marker, target in (("H", "hours"), ("M", "minutes"), ("S", "seconds")):
+        if marker in remaining:
+            number, remaining = remaining.split(marker, 1)
+            value_num = float(number or "0")
+            if target == "hours":
+                hours = value_num
+            elif target == "minutes":
+                minutes = value_num
+            else:
+                seconds = value_num
+    if remaining:
+        raise ValueError(f"Unsupported EMRALD time duration tail: {text}")
+
+    return days * 86400.0 + hours * 3600.0 + minutes * 60.0 + seconds
+
+
+def format_emrald_time(seconds: float) -> str:
+    total = max(0.0, float(seconds))
+    days = int(total // 86400.0)
+    rem = total - days * 86400.0
+    hours = int(rem // 3600.0)
+    rem -= hours * 3600.0
+    minutes = int(rem // 60.0)
+    rem -= minutes * 60.0
+    sec_text = f"{rem:06.3f}".rstrip("0").rstrip(".")
+    if rem < 10.0 and not sec_text.startswith("0"):
+        sec_text = "0" + sec_text
+    if days > 0:
+        return f"{days}.{hours:02d}:{minutes:02d}:{sec_text}"
+    return f"{hours:02d}:{minutes:02d}:{sec_text}"
+
+
+def emrald_stringify(value: Any) -> str:
+    if isinstance(value, bool):
+        return str(value).lower()
+    if value is None:
+        return ""
+    return str(value)
+
+
+def normalize_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if value is None:
+        return False
+    text = str(value).strip().lower()
+    return text in {
+        "1",
+        "true",
+        "yes",
+        "y",
+        "on",
+        "open",
+        "active",
+        "operate",
+        "operating",
+        "started",
+        "start",
+        "run",
+        "running",
+    }
+
+
+@dataclass
+class PhysicsConfig:
+    # PERSEO pool plan areas. The OP value is based on 173 m3 / 5.8 m.
+    s_op: float = 29.84
+    s_hxp: float = 5.04
+    h_op0: float = 3.93
+    h_hxp0: float = 3.93
+    t_op0: float = 20.0
+    t_hxp0: float = 20.0
+    rho_water: float = 1000.0
+    cp_water: float = 4186.0
+    h_fg: float = 2.260e6
+    t_sat: float = 100.0
+    q_hx: float = 10.0e6
+    # Full-open reference flow area for the F045 effective opening ratio.
+    a_valve_effective: float = 0.032
+    c_d: float = 0.7
+    g: float = 9.81
+    k_pipe: float = 0.5
+    hx_full_submergence_level: float = 3.0
+    injector_outlet_elevation: float = 3.4
+    injection_trigger_level: float = 3.0
+    injection_stop_level: float = 4.0
+    # A restart deadband prevents rapid cycling when OP sits on the 4.0 m stop boundary.
+    injection_restart_permissive_level: float = 3.95
+    dryout_level: float = 2.8
+    overflow_level: float = 4.1
+    injection_temp: float = 20.0
+    max_steam_rate: float = 5
+    dt: float = 1.0
+
+
+@dataclass
+class RandomizationConfig:
+    enabled: bool = True
+    seed: Optional[int] = None
+    distribution_mode: str = "final_continuous_mixture"
+    default_valve_open_ratio: float = 1.0
+    default_injection_flow: float = 10.0
+
+
+@dataclass
+class VariableMap:
+    injection_command: str = "injection_state"
+    start_request: str = "start_injection_request"
+    stop_request: str = "stop_injection_request"
+    dryout_failure: str = "dryout_failure"
+    overflow_failure: str = "overflow_failure"
+    hxp_level: str = "current_h_hxp"
+    op_level: str = "current_h_op"
+    current_time: str = "current_time"
+    hxp_temperature: str = "hxp_temperature"
+    op_temperature: str = "op_temperature"
+    valve_open_ratio: str = "valve_open_ratio"
+    injection_capacity: str = "injection_capacity"
+
+
+@dataclass
+class ProtocolConfig:
+    sim_loaded_type: str = "etSimLoaded"
+    timer_type: str = "etTimer"
+    comp_event_type: str = "etCompEv"
+    end_type: str = "etEndSim"
+    status_type: str = "etStatus"
+    ping_type: str = "etPing"
+    wait_status: str = "stWaiting"
+    run_status: str = "stRunning"
+    idle_status: str = "stIdle"
+    error_status: str = "stError"
+
+
+@dataclass
+class RuntimeConfig:
+    history_enabled: bool = True
+    history_stride_seconds: float = 1.0
+    max_history_points: Optional[int] = None
+
+
+@dataclass
+class CouplingConfig:
+    physics: PhysicsConfig = field(default_factory=PhysicsConfig)
+    randomization: RandomizationConfig = field(default_factory=RandomizationConfig)
+    variables: VariableMap = field(default_factory=VariableMap)
+    protocol: ProtocolConfig = field(default_factory=ProtocolConfig)
+    runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
+
+
+@dataclass
+class StateVector:
+    time_local: float
+    m_hxp: float
+    e_hxp: float
+    m_op: float
+    e_op: float
+
+    def as_tuple(self) -> Tuple[float, float, float, float]:
+        return (self.m_hxp, self.e_hxp, self.m_op, self.e_op)
+
+    @classmethod
+    def from_tuple(cls, time_local: float, values: Tuple[float, float, float, float]) -> "StateVector":
+        return cls(time_local=time_local, m_hxp=values[0], e_hxp=values[1], m_op=values[2], e_op=values[3])
+
+
+@dataclass
+class Observables:
+    h_hxp: float
+    h_op: float
+    t_hxp: float
+    t_op: float
+    steam_rate: float
+    condensation_rate: float
+    vent_rate: float
+    valve_flow: float
+    injection_flow: float
+    q_water: float
+    q_steam: float
+
+
+@dataclass
+class SampledActuators:
+    valve_open_ratio: float
+    injection_capacity: float
+    valve_degraded_branch: bool
+    injection_degraded_branch: bool
+    seed_used: Optional[int]
+
+
+@dataclass
+class ActionMessage:
+    msg_type: str
+    global_time: float
+    item_name: Optional[str] = None
+    item_value: Any = None
+    model_ref: Optional[str] = None
+    config_data: Optional[Dict[str, Any]] = None
+    end_time_global: Optional[float] = None
+    raw_payload: Dict[str, Any] = field(default_factory=dict)
+    message_global_time: Optional[float] = None
+
+
+class StepInterrupted(Exception):
+    """Internal control-flow exception used to stop a background physics step cleanly."""
+
+
+class ControlOscillationError(RuntimeError):
+    """Raised when EMRALD alternates an external command without advancing time."""
+
+
+@dataclass
+class HistoryPoint:
+    global_time: float
+    local_time: float
+    m_hxp: float
+    e_hxp: float
+    m_op: float
+    e_op: float
+    h_hxp: float
+    h_op: float
+    t_hxp: float
+    t_op: float
+    steam_rate: float
+    condensation_rate: float
+    vent_rate: float
+    valve_flow: float
+    injection_flow: float
+    q_water: float
+    q_steam: float
+    injection_command_on: bool
+
+
+@dataclass
+class RunHistoryArtifact:
+    run_index: int
+    point_count: int
+    duration_hours: float
+    valve_open_ratio: float
+    min_hxp: float
+    max_hxp: float
+    min_op: float
+    max_op: float
+    injection_cycle_count: int
+    injection_hours: float
+    physical_outcome: str
+    csv_name: str
+    svg_name: str
+
+
+class RunHistoryExporter:
+    def __init__(
+        self,
+        output_dir: Path,
+        physics: Optional[PhysicsConfig] = None,
+        plot_mode: str = "all",
+    ):
+        self.output_dir = output_dir
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.physics = physics or PhysicsConfig()
+        self.plot_mode = plot_mode.lower()
+        if self.plot_mode not in {"all", "representative"}:
+            raise ValueError(f"Unsupported history plot mode: {plot_mode}")
+        self.artifacts: Dict[int, RunHistoryArtifact] = {}
+
+    @staticmethod
+    def _chart_polyline(
+        history: List[HistoryPoint],
+        value_name: str,
+        x_of: Any,
+        y_of: Any,
+    ) -> str:
+        return " ".join(
+            f"{x_of(point.local_time):.2f},{y_of(getattr(point, value_name)):.2f}"
+            for point in history
+        )
+
+    @staticmethod
+    def _injection_intervals(history: List[HistoryPoint]) -> List[Tuple[float, float]]:
+        intervals: List[Tuple[float, float]] = []
+        start: Optional[float] = None
+        for point in history:
+            if point.injection_command_on and start is None:
+                start = point.local_time
+            elif not point.injection_command_on and start is not None:
+                intervals.append((start, point.local_time))
+                start = None
+        if start is not None:
+            intervals.append((start, history[-1].local_time))
+        return intervals
+
+    def export(
+        self,
+        run_index: int,
+        history: List[HistoryPoint],
+        valve_open_ratio: float,
+    ) -> RunHistoryArtifact:
+        if not history:
+            raise ValueError("Cannot export an empty run history")
+
+        stem = f"run_{run_index:03d}_water_levels"
+        csv_path = self.output_dir / f"{stem}.csv"
+        self._write_csv(csv_path, history)
+
+        hxp_levels = [point.h_hxp for point in history]
+        op_levels = [point.h_op for point in history]
+        crossed_dryout = min(hxp_levels) <= self.physics.dryout_level
+        crossed_overflow = max(op_levels) >= self.physics.overflow_level
+        if crossed_dryout and crossed_overflow:
+            physical_outcome = "HXP dryout and OP overflow thresholds crossed"
+        elif crossed_dryout:
+            physical_outcome = "HXP dryout threshold crossed"
+        elif crossed_overflow:
+            physical_outcome = "OP overflow threshold crossed"
+        else:
+            physical_outcome = "No physical failure threshold crossed"
+
+        intervals = self._injection_intervals(history)
+        svg_name = ""
+        if self.plot_mode == "all":
+            svg_name = f"{stem}.svg"
+            self._write_svg(self.output_dir / svg_name, run_index, history, valve_open_ratio)
+
+        artifact = RunHistoryArtifact(
+            run_index=run_index,
+            point_count=len(history),
+            duration_hours=history[-1].local_time / 3600.0,
+            valve_open_ratio=valve_open_ratio,
+            min_hxp=min(hxp_levels),
+            max_hxp=max(hxp_levels),
+            min_op=min(op_levels),
+            max_op=max(op_levels),
+            injection_cycle_count=len(intervals),
+            injection_hours=sum(end - start for start, end in intervals) / 3600.0,
+            physical_outcome=physical_outcome,
+            csv_name=csv_path.name,
+            svg_name=svg_name,
+        )
+        self.artifacts[run_index] = artifact
+        self._write_report()
+        return artifact
+
+    @staticmethod
+    def _read_csv(path: Path) -> List[HistoryPoint]:
+        history: List[HistoryPoint] = []
+        with path.open("r", encoding="utf-8", newline="") as stream:
+            for row in csv.DictReader(stream):
+                values = {
+                    field_name: (
+                        str(row[field_name]).strip().lower() in {"true", "1", "yes"}
+                        if field_name == "injection_command_on"
+                        else float(row[field_name])
+                    )
+                    for field_name in HistoryPoint.__dataclass_fields__
+                }
+                history.append(HistoryPoint(**values))
+        return history
+
+    def _select_representatives(self, limit: int) -> List[RunHistoryArtifact]:
+        artifacts = sorted(self.artifacts.values(), key=lambda item: item.run_index)
+        if len(artifacts) <= limit:
+            return artifacts
+
+        raw_features = {
+            item.run_index: (
+                item.duration_hours,
+                item.valve_open_ratio,
+                item.min_hxp,
+                item.max_hxp,
+                item.min_op,
+                item.max_op,
+                float(item.injection_cycle_count),
+                item.injection_hours,
+            )
+            for item in artifacts
+        }
+        columns = list(zip(*(raw_features[item.run_index] for item in artifacts)))
+        ranges = [(min(column), max(column)) for column in columns]
+
+        def vector(item: RunHistoryArtifact) -> Tuple[float, ...]:
+            normalized = []
+            for value, (minimum, maximum) in zip(raw_features[item.run_index], ranges):
+                span = maximum - minimum
+                normalized.append((value - minimum) / span if span > 1.0e-12 else 0.0)
+            outcomes = (
+                "No physical failure threshold crossed",
+                "HXP dryout threshold crossed",
+                "OP overflow threshold crossed",
+                "HXP dryout and OP overflow thresholds crossed",
+            )
+            normalized.extend(1.0 if item.physical_outcome == outcome else 0.0 for outcome in outcomes)
+            return tuple(normalized)
+
+        vectors = {item.run_index: vector(item) for item in artifacts}
+
+        def distance(left: RunHistoryArtifact, right: RunHistoryArtifact) -> float:
+            return sum(
+                (a - b) ** 2
+                for a, b in zip(vectors[left.run_index], vectors[right.run_index])
+            )
+
+        selected: List[RunHistoryArtifact] = []
+        for outcome in dict.fromkeys(item.physical_outcome for item in artifacts):
+            candidates = [item for item in artifacts if item.physical_outcome == outcome]
+            selected.append(
+                max(
+                    candidates,
+                    key=lambda item: (
+                        item.max_op - item.min_hxp,
+                        item.injection_cycle_count,
+                        -item.run_index,
+                    ),
+                )
+            )
+
+        while len(selected) < limit:
+            remaining = [item for item in artifacts if item not in selected]
+            selected.append(
+                max(
+                    remaining,
+                    key=lambda item: (
+                        min(distance(item, chosen) for chosen in selected),
+                        -item.run_index,
+                    ),
+                )
+            )
+        return sorted(selected[:limit], key=lambda item: item.run_index)
+
+    def finalize(self, representative_limit: int = 10) -> None:
+        if self.plot_mode != "representative":
+            self._write_report()
+            return
+        for path in self.output_dir.glob("representative_*_water_levels.svg"):
+            path.unlink()
+        for artifact in self.artifacts.values():
+            artifact.svg_name = ""
+        for artifact in self._select_representatives(representative_limit):
+            outcome_slug = {
+                "No physical failure threshold crossed": "normal",
+                "HXP dryout threshold crossed": "dryout",
+                "OP overflow threshold crossed": "overflow",
+                "HXP dryout and OP overflow thresholds crossed": "dryout_and_overflow",
+            }[artifact.physical_outcome]
+            artifact.svg_name = (
+                f"representative_{outcome_slug}_run_{artifact.run_index:03d}_water_levels.svg"
+            )
+            history = self._read_csv(self.output_dir / artifact.csv_name)
+            self._write_svg(
+                self.output_dir / artifact.svg_name,
+                artifact.run_index,
+                history,
+                artifact.valve_open_ratio,
+            )
+        self._write_report()
+
+    @staticmethod
+    def _write_csv(path: Path, history: List[HistoryPoint]) -> None:
+        fieldnames = ["time_hours"] + list(asdict(history[0]).keys())
+        with path.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=fieldnames)
+            writer.writeheader()
+            for point in history:
+                row = asdict(point)
+                writer.writerow({"time_hours": point.local_time / 3600.0, **row})
+
+    def _write_svg(
+        self,
+        path: Path,
+        run_index: int,
+        history: List[HistoryPoint],
+        valve_open_ratio: float,
+    ) -> None:
+        width, height = 1280, 720
+        left, right, top, bottom = 92.0, 1235.0, 96.0, 610.0
+        duration = max(history[-1].local_time, 1.0)
+        levels = [point.h_hxp for point in history] + [point.h_op for point in history]
+        y_min = min(2.6, min(levels) - 0.1)
+        y_max = max(4.3, max(levels) + 0.1)
+
+        def x_of(seconds: float) -> float:
+            return left + (seconds / duration) * (right - left)
+
+        def y_of(level: float) -> float:
+            return bottom - ((level - y_min) / (y_max - y_min)) * (bottom - top)
+
+        hxp_points = self._chart_polyline(history, "h_hxp", x_of, y_of)
+        op_points = self._chart_polyline(history, "h_op", x_of, y_of)
+        elements = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
+            "<style>text{font-family:Georgia,serif;fill:#16302b}.tick{font-size:14px}.small{font-size:13px}.legend{font-size:15px;font-weight:700}</style>",
+            f'<rect width="{width}" height="{height}" fill="#f6f1e6"/>',
+            f'<rect x="{left}" y="{top}" width="{right-left}" height="{bottom-top}" rx="10" fill="#fffdf8" stroke="#b8ab91"/>',
+        ]
+
+        for start, end in self._injection_intervals(history):
+            x1, x2 = x_of(start), x_of(end)
+            elements.append(
+                f'<rect x="{x1:.2f}" y="{top}" width="{max(x2-x1, 1.0):.2f}" height="{bottom-top}" fill="#d8ead7" opacity="0.5"/>'
+            )
+
+        for tick in range(7):
+            level = y_min + (y_max - y_min) * tick / 6.0
+            y = y_of(level)
+            elements.append(f'<line x1="{left}" y1="{y:.2f}" x2="{right}" y2="{y:.2f}" stroke="#ddd4c3"/>')
+            elements.append(f'<text class="tick" x="{left-12}" y="{y+5:.2f}" text-anchor="end">{level:.2f}</text>')
+
+        for tick in range(7):
+            seconds = duration * tick / 6.0
+            x = x_of(seconds)
+            elements.append(f'<line x1="{x:.2f}" y1="{top}" x2="{x:.2f}" y2="{bottom}" stroke="#eee7da"/>')
+            elements.append(f'<text class="tick" x="{x:.2f}" y="{bottom+28}" text-anchor="middle">{seconds/3600.0:.1f}</text>')
+
+        thresholds = (
+            (self.physics.dryout_level, "HXP dryout", "#b43b34"),
+            (self.physics.injection_trigger_level, "HXP start request", "#cc7a20"),
+            (self.physics.injection_stop_level, "OP stop request", "#32735f"),
+            (
+                self.physics.injection_restart_permissive_level,
+                "OP restart permissive",
+                "#5b8f7a",
+            ),
+            (self.physics.overflow_level, "OP overflow", "#7c4f87"),
+        )
+        for level, label, color in thresholds:
+            y = y_of(level)
+            elements.append(f'<line x1="{left}" y1="{y:.2f}" x2="{right}" y2="{y:.2f}" stroke="{color}" stroke-width="1.5" stroke-dasharray="7 7"/>')
+            elements.append(f'<text class="small" x="{right-8}" y="{y-7:.2f}" text-anchor="end" fill="{color}">{html.escape(label)} {level:.1f} m</text>')
+
+        elements.extend(
+            [
+                f'<polyline points="{hxp_points}" fill="none" stroke="#007f73" stroke-width="3" stroke-linejoin="round"/>',
+                f'<polyline points="{op_points}" fill="none" stroke="#e26d2f" stroke-width="3" stroke-linejoin="round"/>',
+                f'<text x="{left}" y="44" font-size="28" font-weight="700">PERSEO water-level history - Run {run_index}</text>',
+                f'<text x="{left}" y="72" font-size="15">Duration {duration/3600.0:.2f} h | Valve opening {valve_open_ratio:.4f} | {len(history)} samples</text>',
+                f'<text x="{(left+right)/2:.2f}" y="{height-28}" text-anchor="middle" font-size="17">Simulation time (hours)</text>',
+                f'<text x="24" y="{(top+bottom)/2:.2f}" text-anchor="middle" font-size="17" transform="rotate(-90 24 {(top+bottom)/2:.2f})">Water level (m)</text>',
+                f'<line x1="{right-350}" y1="55" x2="{right-310}" y2="55" stroke="#007f73" stroke-width="4"/><text class="legend" x="{right-300}" y="61">HXP level</text>',
+                f'<line x1="{right-185}" y1="55" x2="{right-145}" y2="55" stroke="#e26d2f" stroke-width="4"/><text class="legend" x="{right-135}" y="61">OP level</text>',
+                "</svg>",
+            ]
+        )
+        path.write_text("\n".join(elements), encoding="utf-8")
+
+    def _write_report(self) -> None:
+        cards = []
+        rows = []
+        for artifact in sorted(self.artifacts.values(), key=lambda item: item.run_index):
+            outcome_class = "normal" if artifact.physical_outcome.startswith("No ") else "failure"
+            rows.append(
+                f"<tr><td>{artifact.run_index}</td><td>{artifact.duration_hours:.3f}</td>"
+                f"<td>{artifact.min_hxp:.4f} / {artifact.max_hxp:.4f}</td>"
+                f"<td>{artifact.min_op:.4f} / {artifact.max_op:.4f}</td>"
+                f'<td><span class="outcome {outcome_class}">{html.escape(artifact.physical_outcome)}</span></td></tr>'
+            )
+            if artifact.svg_name:
+                cards.append(
+                    f"""
+                <article>
+                  <header><h2>Run {artifact.run_index}</h2><span>{artifact.duration_hours:.2f} h &middot; {artifact.point_count} samples &middot; valve {artifact.valve_open_ratio:.4f}</span></header>
+                  <p class="run-outcome {outcome_class}">{html.escape(artifact.physical_outcome)} &middot; HXP {artifact.min_hxp:.4f}-{artifact.max_hxp:.4f} m &middot; OP {artifact.min_op:.4f}-{artifact.max_op:.4f} m</p>
+                  <img src="{html.escape(artifact.svg_name)}" alt="Water levels for run {artifact.run_index}">
+                  <a href="{html.escape(artifact.csv_name)}">Open numerical CSV</a>
+                </article>
+                """
+                )
+        report = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PERSEO coupled-run water levels</title>
+<style>
+:root{{--ink:#16302b;--paper:#eee7d8;--card:#fffdf8;--accent:#007f73}}
+*{{box-sizing:border-box}} body{{margin:0;background:var(--paper);color:var(--ink);font-family:Georgia,serif}}
+main{{max-width:1480px;margin:auto;padding:42px 28px 70px}} h1{{font-size:clamp(32px,5vw,64px);margin:0 0 8px}}
+ .intro{{font-size:18px;margin:0 0 34px;color:#52615c}} .grid{{display:grid;gap:28px}}
+ .summary{{overflow-x:auto;background:var(--card);border:1px solid #cfc3ad;border-radius:16px;padding:12px 18px;margin:0 0 30px}}
+ table{{width:100%;border-collapse:collapse}} th,td{{padding:11px 12px;border-bottom:1px solid #ded5c5;text-align:left;white-space:nowrap}}
+ th{{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:#60706a}} .outcome,.run-outcome{{font-weight:700}}
+ .failure{{color:#9e302d}} .normal{{color:#26715f}} .run-outcome{{margin:0 6px 14px}}
+ article{{background:var(--card);border:1px solid #cfc3ad;border-radius:16px;padding:18px;box-shadow:0 10px 26px #5a4c3218}}
+header{{display:flex;align-items:baseline;justify-content:space-between;gap:18px;padding:0 6px 12px}} h2{{margin:0;font-size:25px}}
+header span{{color:#60706a}} img{{display:block;width:100%;height:auto;border-radius:10px}} a{{display:inline-block;margin:14px 6px 2px;color:var(--accent);font-weight:700}}
+@media(max-width:700px){{header{{display:block}}header span{{display:block;margin-top:5px}}main{{padding:26px 12px}}}}
+ </style></head><body><main><h1>Water-level histories</h1><p class="intro">Physical outcomes are derived from the Python traces: HXP &le; {self.physics.dryout_level:.1f} m means dryout and OP &ge; {self.physics.overflow_level:.1f} m means overflow. These are separate from EMRALD state names. Green bands mark commanded injection periods.</p>
+ <section class="summary"><table><thead><tr><th>Run</th><th>Duration (h)</th><th>HXP min / max (m)</th><th>OP min / max (m)</th><th>Physical result</th></tr></thead><tbody>{''.join(rows)}</tbody></table></section>
+ <p class="intro">Plot mode: {html.escape(self.plot_mode)}. In representative mode, every run keeps its CSV while up to ten diverse traces are selected across physical outcomes, actuator settings, extrema, duration, and injection-cycle behavior.</p>
+ <section class="grid">{''.join(cards)}</section></main></body></html>"""
+        (self.output_dir / "water_level_report.html").write_text(report, encoding="utf-8")
+
+
+class EMRALDMessageAdapter:
+    @staticmethod
+    def _first(payload: Dict[str, Any], *keys: str) -> Any:
+        for key in keys:
+            if key in payload:
+                return payload[key]
+        return None
+
+    def parse_action(self, payload: Dict[str, Any]) -> ActionMessage:
+        outer_msg_type = self._first(payload, "type", "msgType", "actionType")
+        msg_type = outer_msg_type
+        message_global_time = (
+            parse_emrald_time(self._first(payload, "globalRunTime", "occurTime", "occTime", "time")) or 0.0
+        )
+        global_time = message_global_time
+        item_name = None
+        item_value = None
+        model_ref = self._first(payload, "modelRef", "sim3DModelRef")
+        config_data = parse_json_like(self._first(payload, "configData", "sim3DConfigData"))
+        end_time_raw = self._first(payload, "endTime", "simEndTime")
+
+        # Official EMRALD wrapper format: mtSimAction -> simAction
+        sim_action = payload.get("simAction")
+        if isinstance(sim_action, dict):
+            msg_type = self._first(sim_action, "actType") or msg_type
+            action_time = parse_emrald_time(sim_action.get("time"))
+            if action_time is not None:
+                global_time = action_time
+            item_block = sim_action.get("itemData") or {}
+            item_name = self._first(item_block, "nameId", "name", "dispName", "varName")
+            item_value = self._first(item_block, "value", "val")
+            sim_info = sim_action.get("simInfo") or {}
+            if isinstance(sim_info, dict):
+                model_ref = self._first(sim_info, "model", "modelRef", "sim3DModelRef", "name")
+                config_data = parse_json_like(self._first(sim_info, "configData", "sim3DConfigData"))
+                end_time_raw = self._first(sim_info, "endTime", "simEndTime")
+        elif isinstance(payload.get("simEvents"), list) and payload["simEvents"]:
+            first_event = payload["simEvents"][0] or {}
+            if isinstance(first_event, dict):
+                msg_type = self._first(first_event, "evType") or msg_type
+                event_time = parse_emrald_time(first_event.get("time"))
+                if event_time is not None:
+                    global_time = event_time
+                item_block = first_event.get("itemData") or {}
+                item_name = self._first(item_block, "nameId", "name", "dispName", "varName")
+                item_value = self._first(item_block, "value", "val")
+        else:
+            item_block = self._first(payload, "itemData", "item", "data") or {}
+            item_name = self._first(item_block, "name", "nameId", "dispName", "varName")
+            item_value = self._first(item_block, "value", "val")
+            if item_name is None:
+                item_name = self._first(payload, "sim3DVariable", "variableName", "name")
+            if item_value is None:
+                item_value = self._first(payload, "value", "varValue")
+
+        end_time = parse_emrald_time(end_time_raw)
+        return ActionMessage(
+            msg_type=str(msg_type),
+            global_time=global_time,
+            item_name=item_name,
+            item_value=item_value,
+            model_ref=model_ref,
+            config_data=config_data,
+            end_time_global=end_time,
+            raw_payload={**payload, "_outer_msg_type": outer_msg_type},
+            message_global_time=message_global_time,
+        )
+
+    def make_payload(
+        self,
+        msg_type: str,
+        global_time: float,
+        item_name: Optional[str] = None,
+        item_value: Any = None,
+        status: Optional[str] = None,
+        info: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        event: Dict[str, Any] = {
+            "evType": msg_type,
+            "time": format_emrald_time(global_time),
+        }
+        if item_name is not None:
+            event["itemData"] = {"nameId": item_name, "value": emrald_stringify(item_value)}
+        if status is not None:
+            event["status"] = status
+
+        disp_name_map = {
+            "etSimLoaded": "SimStarted",
+            "etTimer": "Timer",
+            "etCompEv": "CompEvent",
+            "etStatus": "Status",
+            "etPing": "Ping",
+            "etEndSim": "EndSim",
+        }
+        return {
+            "dispName": disp_name_map.get(msg_type, msg_type),
+            "version": "0.1.0",
+            "pID": str(uuid.uuid4()),
+            "msgType": "mtSimEvent",
+            "globalRunTime": format_emrald_time(global_time),
+            "desc": info or msg_type,
+            "simEvents": [event],
+        }
+
+
+class PERSEOPhysicsModel:
+    def __init__(self, config: PhysicsConfig):
+        self.config = config
+
+    def initial_state(self) -> StateVector:
+        c = self.config
+        m_op0 = c.rho_water * c.s_op * c.h_op0
+        m_hxp0 = c.rho_water * c.s_hxp * c.h_hxp0
+        e_op0 = m_op0 * c.cp_water * c.t_op0
+        e_hxp0 = m_hxp0 * c.cp_water * c.t_hxp0
+        return StateVector(time_local=0.0, m_hxp=m_hxp0, e_hxp=e_hxp0, m_op=m_op0, e_op=e_op0)
+
+    def valve_mass_flow(self, h_op: float, h_hxp: float, valve_open_ratio: float) -> float:
+        c = self.config
+        if valve_open_ratio <= 0.0:
+            return 0.0
+        # F045 only supplies water from OP to HXP in this reduced-order model.
+        delta_h = h_op - h_hxp
+        if delta_h <= 1.0e-6:
+            return 0.0
+        velocity = math.sqrt(2.0 * c.g * delta_h / (1.0 + max(c.k_pipe, 0.0)))
+        base_flow = c.c_d * c.a_valve_effective * velocity * c.rho_water
+        return base_flow * valve_open_ratio
+
+    def heat_transfer_hx(self, h_hxp: float) -> Tuple[float, float]:
+        del h_hxp
+        # The model terminates at the HXP low-level functional boundary, before
+        # post-failure heat-exchanger uncovering needs to be represented.
+        return self.config.q_hx, 0.0
+
+    def steam_production(
+        self,
+        t_hxp: float,
+        t_op: float,
+        valve_flow: float,
+        q_water: float,
+        q_steam: float,
+        m_hxp: float,
+        evaluation_dt: float,
+    ) -> float:
+        c = self.config
+        steam_direct = q_steam / c.h_fg if q_steam > 0.0 else 0.0
+        if q_water <= 0.0 or t_hxp < c.t_sat:
+            steam_water = 0.0
+        else:
+            net_boiling_power = q_water + valve_flow * c.cp_water * (t_op - c.t_sat)
+            steam_water = max(0.0, net_boiling_power) / c.h_fg
+        total = min(steam_direct + steam_water, c.max_steam_rate)
+        bounded_dt = max(evaluation_dt, 1.0e-9)
+        return max(0.0, min(total, m_hxp / bounded_dt))
+
+    def steam_condensation_op(
+        self,
+        steam_rate: float,
+        t_op: float,
+        h_op: float,
+        m_op: float,
+        injection_flow: float,
+        evaluation_dt: Optional[float] = None,
+    ) -> float:
+        c = self.config
+        if steam_rate <= 0.0 or h_op <= c.injector_outlet_elevation:
+            return 0.0
+        capacity_time = max(evaluation_dt if evaluation_dt is not None else c.dt, 1.0e-9)
+        stored_subcooling = max(
+            0.0,
+            m_op * c.cp_water * (c.t_sat - t_op) / capacity_time,
+        )
+        makeup_heat_sink = max(
+            0.0,
+            injection_flow * c.cp_water * (c.t_sat - c.injection_temp),
+        )
+        condensation_capacity = (stored_subcooling + makeup_heat_sink) / c.h_fg
+        return min(steam_rate, condensation_capacity)
+
+    def observe(
+        self,
+        state: StateVector,
+        valve_open_ratio: float,
+        injection_flow: float,
+        evaluation_dt: Optional[float] = None,
+    ) -> Observables:
+        c = self.config
+        m_hxp = max(state.m_hxp, 0.1)
+        m_op = max(state.m_op, 0.1)
+        t_hxp = state.e_hxp / (m_hxp * c.cp_water)
+        t_op = state.e_op / (m_op * c.cp_water)
+        h_hxp = m_hxp / (c.rho_water * c.s_hxp)
+        h_op = m_op / (c.rho_water * c.s_op)
+        valve_flow = self.valve_mass_flow(h_op, h_hxp, valve_open_ratio)
+        q_water, q_steam = self.heat_transfer_hx(h_hxp)
+        steam_rate = self.steam_production(
+            t_hxp,
+            t_op,
+            valve_flow,
+            q_water,
+            q_steam,
+            m_hxp,
+            evaluation_dt if evaluation_dt is not None else c.dt,
+        )
+        condensation_rate = self.steam_condensation_op(
+            steam_rate,
+            t_op,
+            h_op,
+            m_op,
+            injection_flow,
+            evaluation_dt,
+        )
+        vent_rate = max(0.0, steam_rate - condensation_rate)
+        return Observables(
+            h_hxp=h_hxp,
+            h_op=h_op,
+            t_hxp=t_hxp,
+            t_op=t_op,
+            steam_rate=steam_rate,
+            condensation_rate=condensation_rate,
+            vent_rate=vent_rate,
+            valve_flow=valve_flow,
+            injection_flow=injection_flow,
+            q_water=q_water,
+            q_steam=q_steam,
+        )
+
+    def derivatives(
+        self,
+        state: StateVector,
+        valve_open_ratio: float,
+        injection_flow: float,
+        evaluation_dt: Optional[float] = None,
+    ) -> Tuple[float, float, float, float]:
+        c = self.config
+        obs = self.observe(state, valve_open_ratio, injection_flow, evaluation_dt)
+        dm_hxp_dt = obs.valve_flow - obs.steam_rate
+        dm_op_dt = -obs.valve_flow + obs.condensation_rate + injection_flow
+
+        water_energy_in = obs.valve_flow * c.cp_water * obs.t_op
+        steam_energy_out = obs.steam_rate * (c.cp_water * c.t_sat + c.h_fg)
+        d_e_hxp_dt = water_energy_in + obs.q_water - steam_energy_out
+
+        condensation_energy = obs.condensation_rate * (c.cp_water * c.t_sat + c.h_fg)
+        water_energy_out = obs.valve_flow * c.cp_water * obs.t_op
+        injection_energy = injection_flow * c.cp_water * c.injection_temp
+        d_e_op_dt = condensation_energy - water_energy_out + injection_energy
+        return dm_hxp_dt, d_e_hxp_dt, dm_op_dt, d_e_op_dt
+
+    def rk4_step(
+        self,
+        state: StateVector,
+        dt: float,
+        valve_open_ratio: float,
+        injection_flow: float,
+    ) -> StateVector:
+        y0 = state.as_tuple()
+
+        def add_scaled(base: Tuple[float, float, float, float], delta: Tuple[float, float, float, float], scale: float) -> Tuple[float, float, float, float]:
+            return (
+                base[0] + scale * delta[0],
+                base[1] + scale * delta[1],
+                base[2] + scale * delta[2],
+                base[3] + scale * delta[3],
+            )
+
+        k1 = self.derivatives(state, valve_open_ratio, injection_flow, dt)
+        s2 = StateVector.from_tuple(state.time_local + dt / 2.0, add_scaled(y0, k1, dt / 2.0))
+        k2 = self.derivatives(s2, valve_open_ratio, injection_flow, dt)
+        s3 = StateVector.from_tuple(state.time_local + dt / 2.0, add_scaled(y0, k2, dt / 2.0))
+        k3 = self.derivatives(s3, valve_open_ratio, injection_flow, dt)
+        s4 = StateVector.from_tuple(state.time_local + dt, add_scaled(y0, k3, dt))
+        k4 = self.derivatives(s4, valve_open_ratio, injection_flow, dt)
+
+        next_values = (
+            y0[0] + dt * (k1[0] + 2.0 * k2[0] + 2.0 * k3[0] + k4[0]) / 6.0,
+            y0[1] + dt * (k1[1] + 2.0 * k2[1] + 2.0 * k3[1] + k4[1]) / 6.0,
+            y0[2] + dt * (k1[2] + 2.0 * k2[2] + 2.0 * k3[2] + k4[2]) / 6.0,
+            y0[3] + dt * (k1[3] + 2.0 * k2[3] + 2.0 * k3[3] + k4[3]) / 6.0,
+        )
+        bounded = (
+            max(next_values[0], 0.1),
+            max(next_values[1], 0.0),
+            max(next_values[2], 0.1),
+            max(next_values[3], 0.0),
+        )
+        return StateVector.from_tuple(state.time_local + dt, bounded)
+
+
+class PERSEOCouplingController:
+    MAX_SAME_TIME_COMMAND_CHANGES = 20
+
+    def __init__(self, coupling_config: CouplingConfig):
+        self.base_config = coupling_config
+        self.config = coupling_config
+        self.model = PERSEOPhysicsModel(self.config.physics)
+        self.adapter = EMRALDMessageAdapter()
+        self.current_state = self.model.initial_state()
+        self.command_injection_on = False
+        rnd_cfg = self.config.randomization
+        self._rng_seed = rnd_cfg.seed
+        self._rng = random.Random(self._rng_seed)
+        self.sampled = SampledActuators(
+            valve_open_ratio=rnd_cfg.default_valve_open_ratio,
+            injection_capacity=rnd_cfg.default_injection_flow,
+            valve_degraded_branch=False,
+            injection_degraded_branch=False,
+            seed_used=rnd_cfg.seed,
+        )
+        self.callback_time_local: Optional[float] = None
+        self.callback_item_name: Optional[str] = None
+        self.callback_item_value: Any = None
+        self.end_time_local: Optional[float] = None
+        self.start_time_diff = 0.0
+        self.protocol_time_floor = 0.0
+        self.history: List[HistoryPoint] = []
+        self.pending_messages: List[Dict[str, Any]] = []
+        self.start_request_latched = False
+        self.stop_request_latched = False
+        self.failure_sent = False
+        self.status_state = self.config.protocol.idle_status
+        self.model_ref: Optional[str] = None
+        self.last_error: Optional[str] = None
+        self._last_open_config_data: Dict[str, Any] = {}
+        self._last_open_model_ref: Optional[str] = None
+        self._last_run_duration_global: Optional[float] = None
+        self._stop_requested = False
+        self._last_history_record_time: Optional[float] = None
+        self._last_injection_command_time: Optional[float] = None
+        self._same_time_injection_command_changes = 0
+        self._record_history(force=True)
+
+    @property
+    def global_time(self) -> float:
+        return self.current_state.time_local + self.start_time_diff
+
+    @property
+    def message_time(self) -> float:
+        return max(self.global_time, self.protocol_time_floor)
+
+    def observe_emrald_time(self, action: ActionMessage) -> None:
+        if action.message_global_time is not None:
+            self.protocol_time_floor = max(self.protocol_time_floor, action.message_global_time)
+
+    @property
+    def valve_open_ratio(self) -> float:
+        return self.sampled.valve_open_ratio
+
+    @property
+    def injection_capacity(self) -> float:
+        return self.sampled.injection_capacity if self.command_injection_on else 0.0
+
+    def rebuild_from_config(self, overrides: Dict[str, Any]) -> None:
+        merged = deep_update(asdict(self.base_config), overrides)
+        physics = PhysicsConfig(**merged["physics"])
+        randomization = RandomizationConfig(**merged["randomization"])
+        variables = VariableMap(**merged["variables"])
+        protocol = ProtocolConfig(**merged["protocol"])
+        runtime = RuntimeConfig(**merged.get("runtime", {}))
+        self.config = CouplingConfig(
+            physics=physics,
+            randomization=randomization,
+            variables=variables,
+            protocol=protocol,
+            runtime=runtime,
+        )
+        self.model = PERSEOPhysicsModel(self.config.physics)
+
+        # A fixed seed produces one reproducible stream across batch runs rather
+        # than repeating the same actuator values at every Reset.
+        if randomization.seed != self._rng_seed:
+            self._rng_seed = randomization.seed
+            self._rng = random.Random(self._rng_seed)
+
+    def _sample_valve(self, rnd_cfg: RandomizationConfig) -> Tuple[float, bool]:
+        if not rnd_cfg.enabled:
+            return rnd_cfg.default_valve_open_ratio, False
+        if rnd_cfg.distribution_mode in {
+            "final_continuous_mixture",
+            "final_explicit_mixture",
+        }:
+            return VALVE_OPENING_DISTRIBUTION.sample_with_branch(self._rng)
+        raise ValueError(f"Unsupported randomization distribution_mode: {rnd_cfg.distribution_mode}")
+
+    def _sample_injection(self, rnd_cfg: RandomizationConfig) -> Tuple[float, bool]:
+        if not rnd_cfg.enabled:
+            return rnd_cfg.default_injection_flow, False
+        if rnd_cfg.distribution_mode in {
+            "final_continuous_mixture",
+            "final_explicit_mixture",
+        }:
+            return INJECTION_FLOW_DISTRIBUTION.sample_with_branch(self._rng)
+        raise ValueError(f"Unsupported randomization distribution_mode: {rnd_cfg.distribution_mode}")
+
+    def sample_actuators(self, extra_config: Dict[str, Any]) -> SampledActuators:
+        # rebuild_from_config has already applied extra_config. Use one persistent
+        # RNG so seeded multi-run studies remain reproducible without cloning runs.
+        del extra_config
+        rnd_cfg = self.config.randomization
+        valve_open_ratio, valve_degraded = self._sample_valve(rnd_cfg)
+        injection_capacity, injection_degraded = self._sample_injection(rnd_cfg)
+        return SampledActuators(
+            valve_open_ratio=valve_open_ratio,
+            injection_capacity=injection_capacity,
+            valve_degraded_branch=valve_degraded,
+            injection_degraded_branch=injection_degraded,
+            seed_used=rnd_cfg.seed,
+        )
+
+    def _make_start_request(self, info: str) -> Dict[str, Any]:
+        return self._make_request_pulse(
+            self.config.variables.start_request,
+            self.config.variables.stop_request,
+            info=info,
+        )
+
+    def reset(self, open_msg: ActionMessage) -> Dict[str, Any]:
+        overrides = open_msg.config_data or {}
+        self._last_open_config_data = copy.deepcopy(overrides)
+        self._last_open_model_ref = open_msg.model_ref
+        if open_msg.end_time_global is not None:
+            self._last_run_duration_global = open_msg.end_time_global - open_msg.global_time
+        else:
+            self._last_run_duration_global = None
+        self.rebuild_from_config(overrides)
+        self.sampled = self.sample_actuators(overrides)
+        self.current_state = self.model.initial_state()
+        self.command_injection_on = False
+        self._last_injection_command_time = None
+        self._same_time_injection_command_changes = 0
+        self._stop_requested = False
+        self.callback_time_local = None
+        self.callback_item_name = None
+        self.callback_item_value = None
+        self.end_time_local = None
+        if open_msg.end_time_global is not None:
+            self.end_time_local = open_msg.end_time_global - open_msg.global_time
+        self.start_time_diff = open_msg.global_time
+        self.protocol_time_floor = max(
+            open_msg.global_time,
+            open_msg.message_global_time if open_msg.message_global_time is not None else open_msg.global_time,
+        )
+        self.start_request_latched = False
+        self.stop_request_latched = False
+        self.failure_sent = False
+        self.status_state = self.config.protocol.wait_status
+        self.model_ref = open_msg.model_ref
+        self.last_error = None
+        self.history = []
+        self.pending_messages = []
+        self._last_history_record_time = None
+        self._record_history(force=True)
+        LOGGER.info(
+            "Simulation reset: model_ref=%s, valve_open_ratio=%.4f, injection_capacity=%.4f kg/s",
+            self.model_ref,
+            self.sampled.valve_open_ratio,
+            self.sampled.injection_capacity,
+        )
+        loaded_payload = self.adapter.make_payload(
+            msg_type=self.config.protocol.sim_loaded_type,
+            global_time=self.message_time,
+            status=self.config.protocol.wait_status,
+            info=json.dumps(
+                {
+                    "valve_open_ratio": self.sampled.valve_open_ratio,
+                    "injection_capacity": self.sampled.injection_capacity,
+                    "valve_degraded_branch": self.sampled.valve_degraded_branch,
+                    "injection_degraded_branch": self.sampled.injection_degraded_branch,
+                }
+            ),
+        )
+        initial_values = (
+            (self.config.variables.dryout_failure, False),
+            (self.config.variables.overflow_failure, False),
+            (self.config.variables.start_request, False),
+            (self.config.variables.stop_request, False),
+            (self.config.variables.injection_command, False),
+            (self.config.variables.injection_capacity, self.sampled.injection_capacity),
+            (self.config.variables.valve_open_ratio, self.sampled.valve_open_ratio),
+        )
+        for name, value in initial_values:
+            comp_payload = self._make_comp_event(name, value)
+            loaded_payload["simEvents"].append(comp_payload["simEvents"][0])
+        self._append_level_snapshot(loaded_payload)
+        return loaded_payload
+
+    def reset_for_next_batch_run(self) -> Dict[str, Any]:
+        rerun_action = ActionMessage(
+            msg_type="atOpenSim",
+            global_time=0.0,
+            model_ref=self._last_open_model_ref,
+            config_data=copy.deepcopy(self._last_open_config_data),
+            end_time_global=self._last_run_duration_global,
+        )
+        return self.reset(rerun_action)
+
+    def handle_comp_modify(self, action: ActionMessage) -> None:
+        name = action.item_name or ""
+        value = action.item_value
+        if name == self.config.variables.injection_command:
+            next_command = normalize_bool(value)
+            self.status_state = self.config.protocol.wait_status
+            if next_command == self.command_injection_on:
+                LOGGER.debug(
+                    "Ignoring duplicate EMRALD injection command %s at global time %.3f s",
+                    next_command,
+                    action.global_time,
+                )
+                return
+            if (
+                self._last_injection_command_time is not None
+                and math.isclose(action.global_time, self._last_injection_command_time, abs_tol=1e-9)
+            ):
+                self._same_time_injection_command_changes += 1
+            else:
+                self._last_injection_command_time = action.global_time
+                self._same_time_injection_command_changes = 1
+            if self._same_time_injection_command_changes > self.MAX_SAME_TIME_COMMAND_CHANGES:
+                raise ControlOscillationError(
+                    "EMRALD alternated injection_state more than "
+                    f"{self.MAX_SAME_TIME_COMMAND_CHANGES} times at {action.global_time:.3f} s; "
+                    "check the Injection standby/operate transition events"
+                )
+            self.command_injection_on = next_command
+            if self.command_injection_on:
+                self.start_request_latched = False
+            else:
+                self.stop_request_latched = False
+            obs = self.model.observe(self.current_state, self.valve_open_ratio, self.injection_capacity)
+            LOGGER.info(
+                "Received EMRALD injection command: %s at %.3f s (HXP=%.4f m, OP=%.4f m)",
+                self.command_injection_on,
+                self.global_time,
+                obs.h_hxp,
+                obs.h_op,
+            )
+            return
+        if name == self.config.variables.valve_open_ratio and value is not None:
+            LOGGER.warning("Ignoring mid-run valve opening update; O_v is fixed for the scenario")
+            return
+        if name == self.config.variables.injection_capacity and value is not None:
+            LOGGER.warning("Ignoring mid-run injection-capacity update; Q is fixed for the scenario")
+
+    def handle_timer(self, action: ActionMessage) -> None:
+        self.observe_emrald_time(action)
+        callback_global_time = max(action.global_time, self.protocol_time_floor)
+        self.callback_time_local = max(0.0, callback_global_time - self.start_time_diff)
+        self.callback_item_name = action.item_name
+        self.callback_item_value = action.item_value
+        LOGGER.debug(
+            "Received callback timer: global=%.3f local=%.3f item=%s",
+            callback_global_time,
+            self.callback_time_local,
+            self.callback_item_name,
+        )
+
+    def handle_cancel(self) -> Dict[str, Any]:
+        self.status_state = self.config.protocol.idle_status
+        payload = self.adapter.make_payload(
+            msg_type=self.config.protocol.end_type,
+            global_time=self.message_time,
+            info=self.config.protocol.end_type,
+        )
+        self._append_level_snapshot(payload)
+        return payload
+
+    def request_step_stop(self) -> None:
+        self._stop_requested = True
+
+    def _check_stop_requested(self) -> None:
+        if self._stop_requested:
+            raise StepInterrupted()
+
+    def handle_status_request(self) -> Dict[str, Any]:
+        obs = self.model.observe(self.current_state, self.valve_open_ratio, self.injection_capacity)
+        return self.adapter.make_payload(
+            msg_type=self.config.protocol.status_type,
+            global_time=self.message_time,
+            status=self.status_state,
+            info=json.dumps(
+                {
+                    "last_error": self.last_error,
+                    "hxp_level": obs.h_hxp,
+                    "op_level": obs.h_op,
+                    "hxp_temperature": obs.t_hxp,
+                    "op_temperature": obs.t_op,
+                    "valve_open_ratio": self.sampled.valve_open_ratio,
+                    "injection_capacity": self.sampled.injection_capacity,
+                    "injection_command_on": self.command_injection_on,
+                    "valve_degraded_branch": self.sampled.valve_degraded_branch,
+                    "injection_degraded_branch": self.sampled.injection_degraded_branch,
+                }
+            ),
+        )
+
+    def make_status_event(self, status: str, info: str) -> Dict[str, Any]:
+        self.status_state = status
+        return self.adapter.make_payload(
+            msg_type=self.config.protocol.status_type,
+            global_time=self.message_time,
+            status=status,
+            info=info,
+        )
+
+    def handle_ping(self) -> Dict[str, Any]:
+        return self.adapter.make_payload(
+            msg_type=self.config.protocol.ping_type,
+            global_time=self.message_time,
+            info="PERSEO Python coupling online",
+        )
+
+    def _record_history(self, force: bool = False) -> None:
+        runtime = self.config.runtime
+        if not runtime.history_enabled and not force:
+            return
+        if (not force) and runtime.history_stride_seconds > 0.0:
+            last_time = self._last_history_record_time
+            if last_time is not None and self.current_state.time_local - last_time < runtime.history_stride_seconds:
+                return
+        obs = self.model.observe(self.current_state, self.valve_open_ratio, self.injection_capacity)
+        self.history.append(
+            HistoryPoint(
+                global_time=self.global_time,
+                local_time=self.current_state.time_local,
+                m_hxp=self.current_state.m_hxp,
+                e_hxp=self.current_state.e_hxp,
+                m_op=self.current_state.m_op,
+                e_op=self.current_state.e_op,
+                h_hxp=obs.h_hxp,
+                h_op=obs.h_op,
+                t_hxp=obs.t_hxp,
+                t_op=obs.t_op,
+                steam_rate=obs.steam_rate,
+                condensation_rate=obs.condensation_rate,
+                vent_rate=obs.vent_rate,
+                valve_flow=obs.valve_flow,
+                injection_flow=obs.injection_flow,
+                q_water=obs.q_water,
+                q_steam=obs.q_steam,
+                injection_command_on=self.command_injection_on,
+            )
+        )
+        self._last_history_record_time = self.current_state.time_local
+        if runtime.max_history_points is not None and runtime.max_history_points > 0:
+            extra_points = len(self.history) - runtime.max_history_points
+            if extra_points > 0:
+                del self.history[:extra_points]
+
+    def history_snapshot(self) -> List[HistoryPoint]:
+        if not self.history or abs(self.history[-1].local_time - self.current_state.time_local) > 1.0e-9:
+            self._record_history(force=True)
+        return list(self.history)
+
+    def _make_comp_event(self, name: str, value: Any, info: Optional[str] = None) -> Dict[str, Any]:
+        return self.adapter.make_payload(
+            msg_type=self.config.protocol.comp_event_type,
+            global_time=self.message_time,
+            item_name=name,
+            item_value=value,
+            info=info,
+        )
+
+    def _append_level_snapshot(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        obs = self.model.observe(self.current_state, self.valve_open_ratio, self.injection_capacity)
+        snapshot = (
+            (self.config.variables.hxp_level, obs.h_hxp),
+            (self.config.variables.op_level, obs.h_op),
+            (self.config.variables.current_time, self.global_time),
+        )
+        for name, value in snapshot:
+            event_payload = self._make_comp_event(name, value)
+            payload["simEvents"].append(event_payload["simEvents"][0])
+        return payload
+
+    def _make_request_pulse(
+        self,
+        active_name: str,
+        inactive_name: str,
+        info: str,
+    ) -> Dict[str, Any]:
+        # EMRALD appears to treat these request variables as level-triggered state.
+        # Emit them as pulses and queue explicit clears so the opposite request does
+        # not stay latched true across subsequent callback cycles.
+        self.pending_messages.extend(
+            [
+                self._make_comp_event(inactive_name, False, info=f"Clear {inactive_name}"),
+                self._make_comp_event(active_name, False, info=f"Clear {active_name}"),
+            ]
+        )
+        return self._append_level_snapshot(self._make_comp_event(active_name, True, info=info))
+
+    def _make_timer_event(self) -> Dict[str, Any]:
+        payload = self.adapter.make_payload(
+            msg_type=self.config.protocol.timer_type,
+            global_time=self.message_time,
+            item_name=self.callback_item_name,
+            item_value=self.callback_item_value,
+        )
+        self.callback_time_local = None
+        self.callback_item_name = None
+        self.callback_item_value = None
+        self._append_level_snapshot(payload)
+        return payload
+
+    def _make_end_event(self, reason: str) -> Dict[str, Any]:
+        self.status_state = self.config.protocol.idle_status
+        payload = self.adapter.make_payload(
+            msg_type=self.config.protocol.end_type,
+            global_time=self.message_time,
+            info=reason,
+        )
+        self._append_level_snapshot(payload)
+        return payload
+
+    def _crossed_down(self, previous: float, current: float, threshold: float) -> bool:
+        return previous > threshold >= current
+
+    def _crossed_up(self, previous: float, current: float, threshold: float) -> bool:
+        return previous < threshold <= current
+
+    def _evaluate_current_conditions(self) -> Optional[Dict[str, Any]]:
+        obs = self.model.observe(self.current_state, self.valve_open_ratio, self.injection_capacity)
+        if not self.failure_sent and obs.h_hxp <= self.config.physics.dryout_level:
+            self.failure_sent = True
+            return self._append_level_snapshot(
+                self._make_comp_event(
+                    self.config.variables.dryout_failure,
+                    True,
+                    info=f"HXP level {obs.h_hxp:.4f} m <= {self.config.physics.dryout_level:.4f} m",
+                )
+            )
+        if not self.failure_sent and obs.h_op >= self.config.physics.overflow_level:
+            self.failure_sent = True
+            return self._append_level_snapshot(
+                self._make_comp_event(
+                    self.config.variables.overflow_failure,
+                    True,
+                    info=f"OP level {obs.h_op:.4f} m >= {self.config.physics.overflow_level:.4f} m",
+                )
+            )
+        if (
+            (not self.command_injection_on)
+            and (not self.start_request_latched)
+            and obs.h_hxp <= self.config.physics.injection_trigger_level
+            and obs.h_op < self.config.physics.injection_restart_permissive_level
+        ):
+            self.start_request_latched = True
+            return self._make_start_request(
+                info=f"HXP level reached start threshold at {obs.h_hxp:.4f} m",
+            )
+        if self.command_injection_on and (not self.stop_request_latched) and obs.h_op >= self.config.physics.injection_stop_level:
+            self.stop_request_latched = True
+            return self._make_request_pulse(
+                self.config.variables.stop_request,
+                self.config.variables.start_request,
+                info=f"OP level reached stop threshold at {obs.h_op:.4f} m",
+            )
+        return None
+
+    def _evaluate_transition(self, prev_obs: Observables, next_obs: Observables) -> Optional[Dict[str, Any]]:
+        if not self.failure_sent and self._crossed_down(prev_obs.h_hxp, next_obs.h_hxp, self.config.physics.dryout_level):
+            self.failure_sent = True
+            return self._append_level_snapshot(
+                self._make_comp_event(
+                    self.config.variables.dryout_failure,
+                    True,
+                    info=f"HXP level dropped below dryout threshold: {next_obs.h_hxp:.4f} m",
+                )
+            )
+        if not self.failure_sent and self._crossed_up(prev_obs.h_op, next_obs.h_op, self.config.physics.overflow_level):
+            self.failure_sent = True
+            return self._append_level_snapshot(
+                self._make_comp_event(
+                    self.config.variables.overflow_failure,
+                    True,
+                    info=f"OP level exceeded overflow threshold: {next_obs.h_op:.4f} m",
+                )
+            )
+        crossed_hxp_start = self._crossed_down(
+            prev_obs.h_hxp,
+            next_obs.h_hxp,
+            self.config.physics.injection_trigger_level,
+        )
+        op_cleared_start_inhibit = self._crossed_down(
+            prev_obs.h_op,
+            next_obs.h_op,
+            self.config.physics.injection_restart_permissive_level,
+        )
+        if (
+            (not self.command_injection_on)
+            and (not self.start_request_latched)
+            and next_obs.h_hxp <= self.config.physics.injection_trigger_level
+            and next_obs.h_op < self.config.physics.injection_restart_permissive_level
+            and (crossed_hxp_start or op_cleared_start_inhibit)
+        ):
+            self.start_request_latched = True
+            return self._make_start_request(
+                info=f"HXP level reached injection start threshold: {next_obs.h_hxp:.4f} m",
+            )
+        if self.command_injection_on and (not self.stop_request_latched) and self._crossed_up(
+            prev_obs.h_op, next_obs.h_op, self.config.physics.injection_stop_level
+        ):
+            self.stop_request_latched = True
+            return self._make_request_pulse(
+                self.config.variables.stop_request,
+                self.config.variables.start_request,
+                info=f"OP level reached injection stop threshold: {next_obs.h_op:.4f} m",
+            )
+        return None
+
+    def advance_until_pause(self) -> Dict[str, Any]:
+        self._check_stop_requested()
+        if self.pending_messages:
+            self.status_state = self.config.protocol.wait_status
+            return self.pending_messages.pop(0)
+
+        current_event = self._evaluate_current_conditions()
+        if current_event is not None:
+            self.status_state = self.config.protocol.wait_status
+            return current_event
+
+        self.status_state = self.config.protocol.run_status
+        dt_default = self.config.physics.dt
+
+        while True:
+            self._check_stop_requested()
+            if self.end_time_local is not None and self.current_state.time_local >= self.end_time_local:
+                return self._make_end_event("Reached end time")
+
+            step_dt = dt_default
+            if self.end_time_local is not None:
+                step_dt = min(step_dt, self.end_time_local - self.current_state.time_local)
+            if self.callback_time_local is not None:
+                step_dt = min(step_dt, self.callback_time_local - self.current_state.time_local)
+
+            if step_dt <= 1.0e-9:
+                if self.callback_time_local is not None and self.current_state.time_local >= self.callback_time_local - 1.0e-9:
+                    self.status_state = self.config.protocol.wait_status
+                    return self._make_timer_event()
+                if self.end_time_local is not None and self.current_state.time_local >= self.end_time_local - 1.0e-9:
+                    return self._make_end_event("Reached end time")
+                step_dt = dt_default
+
+            prev_obs = self.model.observe(self.current_state, self.valve_open_ratio, self.injection_capacity)
+            self.current_state = self.model.rk4_step(
+                self.current_state,
+                step_dt,
+                valve_open_ratio=self.valve_open_ratio,
+                injection_flow=self.injection_capacity,
+            )
+            self._check_stop_requested()
+            next_obs = self.model.observe(self.current_state, self.valve_open_ratio, self.injection_capacity)
+            self._record_history()
+
+            threshold_event = self._evaluate_transition(prev_obs, next_obs)
+            if threshold_event is not None:
+                self.status_state = self.config.protocol.wait_status
+                return threshold_event
+
+            if self.callback_time_local is not None and self.current_state.time_local >= self.callback_time_local - 1.0e-9:
+                self.status_state = self.config.protocol.wait_status
+                return self._make_timer_event()
+
+            if self.end_time_local is not None and self.current_state.time_local >= self.end_time_local - 1.0e-9:
+                return self._make_end_event("Reached end time")
+
+
+class EMRALDXMPPClient(slixmpp.ClientXMPP if slixmpp is not None else object):  # type: ignore[misc]
+    def __init__(
+        self,
+        jid: str,
+        password: str,
+        controller: PERSEOCouplingController,
+        adapter: EMRALDMessageAdapter,
+        peer_jid: Optional[str] = None,
+        allow_insecure_plain: bool = False,
+        history_output_dir: Optional[Path] = None,
+        history_plot_mode: str = "all",
+    ):
+        # Python 3.14 no longer creates a default event loop for the main thread.
+        # Slixmpp still expects one to exist during ClientXMPP construction.
+        try:
+            asyncio.get_event_loop()
+        except RuntimeError:
+            asyncio.set_event_loop(asyncio.new_event_loop())
+        plugin_config = {}
+        if allow_insecure_plain:
+            plugin_config["feature_mechanisms"] = {"unencrypted_plain": True}
+        super().__init__(jid, password, plugin_config=plugin_config)
+        self.controller = controller
+        self.adapter = adapter
+        self.peer_jid = peer_jid
+        self.server_jid = f"server@{jid.split('@', 1)[1].split('/', 1)[0]}" if "@" in jid else "server@localhost"
+        self._step_task: Optional[asyncio.Task[None]] = None
+        self._io_lock: Optional[asyncio.Lock] = None
+        self._shutdown_initiated = False
+        self._awaiting_batch_reset = False
+        self._waiting_for_batch_done_continue = False
+        self._pending_batch_loaded_payload: Optional[Dict[str, Any]] = None
+        self._batch_total_runs = 1
+        self._batch_current_run = 1
+        self._history_exporter = (
+            RunHistoryExporter(history_output_dir, plot_mode=history_plot_mode)
+            if history_output_dir
+            else None
+        )
+        self._history_run_active = False
+        self._history_exported_runs: set[int] = set()
+
+        self.add_event_handler("session_start", self.session_start)
+        self.add_event_handler("message", self.on_message)
+
+    def _export_current_run_history(self) -> None:
+        exporter = getattr(self, "_history_exporter", None)
+        run_index = getattr(self, "_batch_current_run", 1)
+        if (
+            exporter is None
+            or not getattr(self, "_history_run_active", False)
+            or run_index in getattr(self, "_history_exported_runs", set())
+        ):
+            return
+        artifact = exporter.export(
+            run_index=run_index,
+            history=self.controller.history_snapshot(),
+            valve_open_ratio=self.controller.valve_open_ratio,
+        )
+        self._history_exported_runs.add(run_index)
+        LOGGER.info(
+            "Exported EMRALD run %s history: %s points -> %s",
+            run_index,
+            artifact.point_count,
+            exporter.output_dir / artifact.csv_name,
+        )
+
+    def _finalize_run_history_report(self) -> None:
+        exporter = getattr(self, "_history_exporter", None)
+        if exporter is not None:
+            exporter.finalize()
+
+    async def session_start(self, _event: Any) -> None:
+        if self._io_lock is None:
+            self._io_lock = asyncio.Lock()
+        self.send_presence()
+        await self.get_roster()
+        LOGGER.info("Connected to XMPP server as %s", self.boundjid)
+
+    @staticmethod
+    def _has_delivery_receipt(msg: Any) -> bool:
+        try:
+            for child in list(msg.xml):
+                if child.tag == "{urn:xmpp:receipts}received":
+                    return True
+        except Exception:
+            return False
+        return False
+
+    async def on_message(self, msg: Any) -> None:
+        body = str(msg["body"]).strip()
+        if not body:
+            return
+
+        if self._has_delivery_receipt(msg):
+            LOGGER.debug("Ignoring echoed delivery receipt message: %s", body)
+            return
+
+        self.peer_jid = self.peer_jid or str(msg["from"])
+        LOGGER.debug("Received raw message: %s", body)
+
+        try:
+            payload = json.loads(body)
+        except json.JSONDecodeError as exc:
+            LOGGER.error("Invalid JSON from EMRALD: %s", exc)
+            return
+
+        action = self.adapter.parse_action(payload)
+        if self._io_lock is None:
+            self._io_lock = asyncio.Lock()
+        async with self._io_lock:
+            await self._handle_action(action)
+
+    async def _handle_action(self, action: ActionMessage) -> None:
+        outer_msg_type = action.raw_payload.get("_outer_msg_type")
+        action_name = str(action.raw_payload.get("dispName") or action.msg_type)
+        if outer_msg_type == "mtSimEvent":
+            LOGGER.info("Ignoring incoming EMRALD event wrapper with evType=%s", action.msg_type)
+            return
+        self.controller.observe_emrald_time(action)
+        if action.msg_type in {"atOpenSim", "atStartSim"}:
+            self._export_current_run_history()
+            self._shutdown_initiated = False
+            self._awaiting_batch_reset = False
+            self._waiting_for_batch_done_continue = False
+            self._pending_batch_loaded_payload = None
+            self._batch_total_runs, self._batch_current_run = self._extract_batch_run_info(action)
+            LOGGER.info("Starting EMRALD run %s/%s", self._batch_current_run, self._batch_total_runs)
+            loaded_payload = self.controller.reset(action)
+            self._history_run_active = True
+            await self.send_payload(loaded_payload)
+            return
+        if action.msg_type == "atReset":
+            if self._shutdown_initiated and not self._awaiting_batch_reset:
+                LOGGER.info("Ignoring Reset after terminal shutdown has started")
+                return
+            if self._waiting_for_batch_done_continue:
+                LOGGER.info(
+                    "Ignoring duplicate Reset while waiting for EMRALD to start run %s/%s",
+                    self._batch_current_run,
+                    self._batch_total_runs,
+                )
+                return
+            if not self._awaiting_batch_reset and self._has_remaining_batch_runs():
+                LOGGER.info(
+                    "Ignoring unexpected Reset while EMRALD run %s/%s is already active",
+                    self._batch_current_run,
+                    self._batch_total_runs,
+                )
+                return
+            if not self._has_remaining_batch_runs():
+                self.controller.request_step_stop()
+                if self._step_task and not self._step_task.done():
+                    await self._step_task
+                self._export_current_run_history()
+                self._shutdown_initiated = True
+                self._awaiting_batch_reset = False
+                self._waiting_for_batch_done_continue = False
+                self._pending_batch_loaded_payload = None
+                LOGGER.info(
+                    "Treating final Reset as terminal cancel for EMRALD run %s/%s",
+                    self._batch_current_run,
+                    self._batch_total_runs,
+                )
+                await self.send_payload(self.controller.handle_cancel())
+                return
+            self._export_current_run_history()
+            self._batch_current_run += 1
+            self._awaiting_batch_reset = False
+            self._shutdown_initiated = False
+            self._waiting_for_batch_done_continue = True
+            self._pending_batch_loaded_payload = None
+            LOGGER.info(
+                "Queued EMRALD run %s/%s; waiting for atOpenSim",
+                self._batch_current_run,
+                self._batch_total_runs,
+            )
+            return
+        if action.msg_type == "atCompModify":
+            if self._shutdown_initiated or self._awaiting_batch_reset:
+                LOGGER.info("Ignoring %s while external simulation is not accepting updates", action_name)
+                return
+            try:
+                self.controller.handle_comp_modify(action)
+            except ControlOscillationError as exc:
+                self.controller.status_state = self.controller.config.protocol.error_status
+                self.controller.last_error = str(exc)
+                self._shutdown_initiated = True
+                LOGGER.error("Aborting zero-time injection control loop: %s", exc)
+                await self.send_payload(
+                    self.adapter.make_payload(
+                        msg_type=self.controller.config.protocol.status_type,
+                        global_time=self.controller.message_time,
+                        status=self.controller.config.protocol.error_status,
+                        info=str(exc),
+                    )
+                )
+                self.disconnect()
+            return
+        if action.msg_type == "atTimer":
+            if self._shutdown_initiated or self._awaiting_batch_reset:
+                LOGGER.info("Ignoring %s while external simulation is not accepting timers", action_name)
+                return
+            self.controller.handle_timer(action)
+            return
+        if action.msg_type == "atCancelSim":
+            if self._shutdown_initiated:
+                LOGGER.info("Ignoring duplicate %s after terminal shutdown has started", action_name)
+                return
+            self._awaiting_batch_reset = self._has_remaining_batch_runs()
+            self.controller.request_step_stop()
+            if self._step_task and not self._step_task.done():
+                await self._step_task
+            self._export_current_run_history()
+            if self._awaiting_batch_reset:
+                LOGGER.info(
+                    "Received end-of-run cancel for EMRALD run %s/%s; waiting for Reset to start the next run",
+                    self._batch_current_run,
+                    self._batch_total_runs,
+                )
+            else:
+                self._shutdown_initiated = True
+                self._finalize_run_history_report()
+                LOGGER.info(
+                    "Received terminal cancel for final EMRALD run %s/%s",
+                    self._batch_current_run,
+                    self._batch_total_runs,
+                )
+            await self.send_payload(self.controller.handle_cancel())
+            return
+        if action.msg_type == "atStatus":
+            if self._shutdown_initiated:
+                LOGGER.info("Ignoring %s after terminal shutdown has started", action_name)
+                return
+            await self.send_payload(self.controller.handle_status_request())
+            return
+        if action.msg_type == "atPing":
+            if self._shutdown_initiated:
+                LOGGER.info("Ignoring %s after terminal shutdown has started", action_name)
+                return
+            await self.send_payload(self.controller.handle_ping())
+            return
+        if action.msg_type == "atTerminate":
+            LOGGER.info("Received atTerminate, disconnecting")
+            self._export_current_run_history()
+            self._finalize_run_history_report()
+            self._shutdown_initiated = True
+            self._awaiting_batch_reset = False
+            self._waiting_for_batch_done_continue = False
+            self._pending_batch_loaded_payload = None
+            self.disconnect()
+            return
+        if action.msg_type == "atContinue":
+            if self._shutdown_initiated:
+                LOGGER.info("Ignoring %s after terminal shutdown has started", action_name)
+                return
+            if self._awaiting_batch_reset:
+                LOGGER.info(
+                    "Ignoring %s while waiting for EMRALD Reset after run %s/%s",
+                    action_name,
+                    self._batch_current_run,
+                    self._batch_total_runs,
+                )
+                return
+            if self._waiting_for_batch_done_continue:
+                LOGGER.info(
+                    "Ignoring %s while waiting for atOpenSim to start run %s/%s",
+                    action_name,
+                    self._batch_current_run,
+                    self._batch_total_runs,
+                )
+                return
+            if self._step_task and not self._step_task.done():
+                LOGGER.warning("Ignoring overlapping atContinue while simulation step is active")
+                return
+            self._step_task = asyncio.create_task(self._run_until_pause())
+            return
+        if action.msg_type in {"atPauseSim", "atRestartAtTime"}:
+            LOGGER.info("Ignoring unsupported-but-known EMRALD action type: %s", action.msg_type)
+            return
+
+        LOGGER.warning("Unhandled EMRALD action type: %s", action.msg_type)
+
+    async def _run_until_pause(self) -> None:
+        try:
+            await self.send_payload(
+                self.controller.make_status_event(
+                    self.controller.config.protocol.run_status,
+                    "External simulation running",
+                )
+            )
+            outgoing = await asyncio.to_thread(self.controller.advance_until_pause)
+            if self._shutdown_initiated or self._awaiting_batch_reset:
+                LOGGER.info(
+                    "Discarding pending payload %s because the current EMRALD run has already been cancelled",
+                    outgoing.get("dispName") or outgoing.get("msgType"),
+                )
+                return
+            await self.send_payload(outgoing)
+            event_type = str((outgoing.get("simEvents") or [{}])[0].get("evType") or "")
+            if event_type == self.controller.config.protocol.end_type:
+                self._export_current_run_history()
+            else:
+                # EMRALD 3.3 evaluates changed external variables only while the
+                # client is stRunning, then needs stWaiting before it sends the
+                # next callback timer and Continue action.
+                if self._step_task is asyncio.current_task():
+                    self._step_task = None
+                await self.send_payload(
+                    self.controller.make_status_event(
+                        self.controller.config.protocol.wait_status,
+                        "External simulation waiting",
+                    )
+                )
+        except StepInterrupted:
+            LOGGER.info("Stopped in-flight simulation step after EMRALD requested a run transition")
+        except asyncio.CancelledError:
+            LOGGER.info("Cancelled in-flight simulation step after EMRALD requested a run transition")
+        except Exception as exc:  # pragma: no cover - runtime safety path
+            self.controller.status_state = self.controller.config.protocol.error_status
+            self.controller.last_error = str(exc)
+            LOGGER.exception("Simulation step failed")
+            await self.send_payload(
+                self.adapter.make_payload(
+                    msg_type=self.controller.config.protocol.status_type,
+                    global_time=self.controller.message_time,
+                    status=self.controller.config.protocol.error_status,
+                    info=str(exc),
+                )
+            )
+        finally:
+            if self._step_task is asyncio.current_task():
+                self._step_task = None
+
+    @staticmethod
+    def _safe_positive_int(value: Any, default: int) -> int:
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return default
+        return parsed if parsed > 0 else default
+
+    def _extract_batch_run_info(self, action: ActionMessage) -> Tuple[int, int]:
+        sim_action = action.raw_payload.get("simAction") or {}
+        sim_info = sim_action.get("simInfo") if isinstance(sim_action, dict) else {}
+        if not isinstance(sim_info, dict):
+            return 1, 1
+        total_runs = self._safe_positive_int(sim_info.get("numRuns"), 1)
+        current_run = self._safe_positive_int(sim_info.get("curRun"), 1)
+        current_run = min(current_run, total_runs)
+        return total_runs, current_run
+
+    def _has_remaining_batch_runs(self) -> bool:
+        return self._batch_current_run < self._batch_total_runs
+
+    async def send_payload(self, payload: Dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=True)
+        LOGGER.debug("Sending payload: %s", body)
+        self.send_message(
+            mto=self.server_jid,
+            mfrom=str(self.boundjid),
+            mbody=body,
+            mtype="normal",
+        )
+
+
+def plot_history(history: List[HistoryPoint]) -> None:
+    try:
+        import matplotlib.pyplot as plt  # type: ignore
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise RuntimeError("matplotlib is required for --plot") from exc
+
+    times_h = [point.global_time / 3600.0 for point in history]
+    h_hxp = [point.h_hxp for point in history]
+    h_op = [point.h_op for point in history]
+    t_hxp = [point.t_hxp for point in history]
+    t_op = [point.t_op for point in history]
+
+    fig, axes = plt.subplots(2, 1, figsize=(12, 8), sharex=True)
+    axes[0].plot(times_h, h_hxp, label="HXP level", linewidth=2)
+    axes[0].plot(times_h, h_op, label="OP level", linewidth=2)
+    axes[0].axhline(3.0, linestyle="--", color="orange", alpha=0.7, label="Start threshold")
+    axes[0].axhline(4.0, linestyle="--", color="green", alpha=0.7, label="Stop threshold")
+    axes[0].axhline(2.8, linestyle=":", color="red", alpha=0.7, label="Dryout threshold")
+    axes[0].axhline(4.1, linestyle=":", color="purple", alpha=0.7, label="Overflow threshold")
+    axes[0].set_ylabel("Water level (m)")
+    axes[0].grid(True, alpha=0.3)
+    axes[0].legend()
+
+    axes[1].plot(times_h, t_hxp, label="HXP temperature", linewidth=2)
+    axes[1].plot(times_h, t_op, label="OP temperature", linewidth=2)
+    axes[1].axhline(100.0, linestyle="--", color="black", alpha=0.7, label="Saturation temperature")
+    axes[1].set_xlabel("Time (hours)")
+    axes[1].set_ylabel("Temperature (C)")
+    axes[1].grid(True, alpha=0.3)
+    axes[1].legend()
+
+    fig.tight_layout()
+    plt.show()
+
+
+def run_standalone(args: argparse.Namespace) -> None:
+    config_overrides = parse_json_like(args.config_json)
+    if args.seed is not None:
+        config_overrides = deep_update(config_overrides, {"randomization": {"seed": args.seed}})
+    controller = PERSEOCouplingController(CouplingConfig())
+    adapter = EMRALDMessageAdapter()
+    controller.rebuild_from_config(config_overrides)
+    open_message = ActionMessage(
+        msg_type="atOpenSim",
+        global_time=0.0,
+        model_ref=args.model_ref,
+        config_data=config_overrides,
+        end_time_global=args.hours * 3600.0,
+    )
+    loaded = controller.reset(open_message)
+    LOGGER.info("Standalone open response: %s", json.dumps(loaded, ensure_ascii=True))
+
+    while True:
+        outgoing = controller.advance_until_pause()
+        LOGGER.info("Standalone event: %s", json.dumps(outgoing, ensure_ascii=True))
+        action = adapter.parse_action(outgoing)
+        msg_type = action.msg_type
+        item_name = action.item_name
+
+        if msg_type == controller.config.protocol.comp_event_type:
+            if item_name == controller.config.variables.start_request:
+                if not normalize_bool(action.item_value):
+                    continue
+                controller.handle_comp_modify(
+                    ActionMessage(
+                        msg_type="atCompModify",
+                        global_time=controller.global_time,
+                        item_name=controller.config.variables.injection_command,
+                        item_value=True,
+                    )
+                )
+                continue
+            if item_name == controller.config.variables.stop_request:
+                if not normalize_bool(action.item_value):
+                    continue
+                controller.handle_comp_modify(
+                    ActionMessage(
+                        msg_type="atCompModify",
+                        global_time=controller.global_time,
+                        item_name=controller.config.variables.injection_command,
+                        item_value=False,
+                    )
+                )
+                continue
+            if item_name in {
+                controller.config.variables.dryout_failure,
+                controller.config.variables.overflow_failure,
+            }:
+                break
+            continue
+
+        if msg_type == controller.config.protocol.timer_type:
+            continue
+        if msg_type == controller.config.protocol.end_type:
+            break
+
+    LOGGER.info(
+        "Standalone finished at %.3f h, valve_open_ratio=%.4f, injection_capacity=%.4f kg/s",
+        controller.global_time / 3600.0,
+        controller.sampled.valve_open_ratio,
+        controller.sampled.injection_capacity,
+    )
+    if args.plot:
+        plot_history(controller.history)
+
+
+def run_xmpp(args: argparse.Namespace) -> None:
+    if slixmpp is None:
+        raise RuntimeError("slixmpp is not installed. Install it with 'pip install slixmpp'.")
+
+    config = CouplingConfig()
+    if args.seed is not None:
+        config.randomization.seed = args.seed
+    if args.physics_dt is not None:
+        config.physics.dt = args.physics_dt
+    if args.disable_history:
+        config.runtime.history_enabled = False
+    if args.history_stride is not None:
+        config.runtime.history_stride_seconds = args.history_stride
+    if args.max_history_points is not None:
+        config.runtime.max_history_points = args.max_history_points
+
+    controller = PERSEOCouplingController(config)
+    adapter = EMRALDMessageAdapter()
+    connect_host = "127.0.0.1" if args.host.lower() == "localhost" else args.host
+    allow_insecure_plain = connect_host in {"127.0.0.1", "localhost"} and args.port == 5222
+    xmpp = EMRALDXMPPClient(
+        jid=args.jid,
+        password=args.password,
+        controller=controller,
+        adapter=adapter,
+        peer_jid=args.peer_jid,
+        allow_insecure_plain=allow_insecure_plain,
+        history_output_dir=Path(args.history_output_dir).resolve() if args.history_output_dir else None,
+        history_plot_mode=args.history_plot_mode,
+    )
+    LOGGER.info("Starting XMPP connection to %s:%s", connect_host, args.port)
+    if allow_insecure_plain:
+        LOGGER.warning("Allowing unencrypted SASL PLAIN for local EMRALD test server")
+    xmpp.connect(address=(connect_host, args.port))
+    xmpp.process(forever=True)
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="PERSEO passive cooling model coupled to EMRALD via XMPP."
+    )
+    parser.add_argument("--log-level", default="INFO", help="Logging level: DEBUG, INFO, WARNING, ERROR")
+
+    subparsers = parser.add_subparsers(dest="mode", required=True)
+
+    standalone = subparsers.add_parser("standalone", help="Run without EMRALD and auto-accept start/stop requests.")
+    standalone.add_argument("--log-level", default=None, help="Logging level override for standalone mode.")
+    standalone.add_argument("--hours", type=float, default=24.0, help="Simulation horizon in hours.")
+    standalone.add_argument("--plot", action="store_true", help="Plot water levels and temperatures at the end.")
+    standalone.add_argument("--config-json", default="", help="JSON string with overrides for physics/randomization/variables.")
+    standalone.add_argument("--model-ref", default="perseo-standalone", help="Model reference label for logging.")
+    standalone.add_argument("--seed", type=int, default=None, help="Seed for Python actuator sampling.")
+
+    xmpp = subparsers.add_parser("xmpp", help="Run as an EMRALD external simulation client over XMPP.")
+    xmpp.add_argument("--log-level", default=None, help="Logging level override for XMPP mode.")
+    xmpp.add_argument("--jid", required=True, help="This client JID, for example pythonclient@localhost/resource.")
+    xmpp.add_argument("--password", required=True, help="XMPP password.")
+    xmpp.add_argument("--host", default="localhost", help="XMPP host.")
+    xmpp.add_argument("--port", type=int, default=5222, help="XMPP port.")
+    xmpp.add_argument("--peer-jid", default=None, help="Optional EMRALD JID. If omitted, reply to the first sender.")
+    xmpp.add_argument("--seed", type=int, default=None, help="Seed for Python actuator sampling.")
+    xmpp.add_argument("--physics-dt", type=float, default=None, help="Override the Python physics time step in seconds.")
+    xmpp.add_argument("--disable-history", action="store_true", help="Disable per-step history storage in XMPP mode.")
+    xmpp.add_argument("--history-stride", type=float, default=None, help="Minimum seconds between stored history points.")
+    xmpp.add_argument("--max-history-points", type=int, default=None, help="Cap stored history points in memory.")
+    xmpp.add_argument(
+        "--history-output-dir",
+        default="",
+        help="Write one CSV/SVG water-level history per EMRALD batch run and an HTML report.",
+    )
+    xmpp.add_argument(
+        "--history-plot-mode",
+        choices=("all", "representative"),
+        default="all",
+        help="Write every water-level SVG or up to ten behaviorally diverse representative SVGs.",
+    )
+    return parser
+
+
+def main() -> None:
+    parser = build_arg_parser()
+    args = parser.parse_args()
+    effective_log_level = args.log_level or "INFO"
+    logging.basicConfig(
+        level=getattr(logging, str(effective_log_level).upper(), logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    if args.mode == "standalone":
+        run_standalone(args)
+        return
+
+    run_xmpp(args)
+
+
+if __name__ == "__main__":
+    main()
