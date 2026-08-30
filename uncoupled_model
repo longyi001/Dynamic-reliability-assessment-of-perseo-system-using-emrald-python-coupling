@@ -1,0 +1,1612 @@
+{
+  "id": "36b91bc0-0cac-4a95-be3d-fa59b480e096",
+  "name": "Passive Coolant System",
+  "desc": "",
+  "version": 1,
+  "DiagramList": [
+    {
+      "id": "672a1da7-8a08-4581-8c49-b9539719b069",
+      "name": "Injection",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "Injection standby",
+        "Injection failed",
+        "Injection operate",
+        "Excessive Injection",
+        "Injection startup failed"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "a25e9ad0-02af-4f70-b310-633d491c6359",
+      "name": "Operator start",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "Low water level responding",
+        "Low water level monitoring",
+        "Low water level failed to respond"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "a05d9f00-f924-4a5d-957b-f6d185a1059c",
+      "name": "Operator stop",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "High water level monitoring",
+        "High water level responding",
+        "High water level failed to respond"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "4216363f-3813-44f4-beb1-5de2a5db3d38",
+      "name": "Test Diagram",
+      "desc": "",
+      "diagramType": "dtMulti",
+      "diagramLabel": "Plant",
+      "states": [
+        "Terminate",
+        "Mission time up",
+        "Overflow failure",
+        "Heat exchange start",
+        "Injection start",
+        "Dryout failure"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "9d54c682-7e1d-47f6-9218-680bc1992ceb",
+      "name": "Valve F045",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "Valve fully open",
+        "Valve-driven overflow failure",
+        "Valve-driven dryout failure"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    }
+  ],
+  "StateList": [
+    {
+      "id": "cc51d69f-6d00-415d-b025-6b16507464b2",
+      "name": "Dryout failure",
+      "desc": "",
+      "diagramName": "Test Diagram",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [
+        "goto terminate"
+      ],
+      "geometryInfo": {
+        "x": -192.43807928397797,
+        "y": 59.55725510557505,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "59fd97af-e9a8-4511-96e1-212dc80a6f72",
+      "name": "Excessive Injection",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stKeyState",
+      "events": [
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection standby"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 112.09634074523115,
+        "y": 246.67413007201418,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "bbf78d21-dbbb-4028-aa88-aada766027a7",
+      "name": "Heat exchange start",
+      "desc": "",
+      "diagramName": "Test Diagram",
+      "stateType": "stStart",
+      "events": [
+        "Water level less than 3m",
+        "24h mission time"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection start"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto mission time up"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -848.6227026921879,
+        "y": -144.26939527861484,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "65ddcf21-7e25-4afd-a63d-d562aa9c5354",
+      "name": "High water level failed to respond",
+      "desc": "",
+      "diagramName": "Operator stop",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -344.177534117704,
+        "y": 99.6445943966163,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "27a921c3-eff4-4212-ad20-bb5129d46ce7",
+      "name": "High water level monitoring",
+      "desc": "",
+      "diagramName": "Operator stop",
+      "stateType": "stStart",
+      "events": [
+        "Excessive injection alert"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto high water level respond"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -338.4335999999999,
+        "y": -141.71679999999995,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "c83e77ec-7208-4e49-a719-f50c3e0ddc11",
+      "name": "High water level responding",
+      "desc": "",
+      "diagramName": "Operator stop",
+      "stateType": "stStandard",
+      "events": [
+        "high water level respond",
+        "high water level failed to respond",
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection standby"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto high water level failed to respond"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto high water level monitoring"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -49.74926720000008,
+        "y": -116.1901312,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "e2b969fe-1101-4611-957a-8c3cc353000c",
+      "name": "Injection failed",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 260,
+        "y": 1,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "dfdf6ce6-5f3d-4e9c-857f-94da84c1966e",
+      "name": "Injection operate",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stStandard",
+      "events": [
+        "Target level reached",
+        "Flow limited"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "return to injection standby"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection failed"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -307.30716011348306,
+        "y": 264.8627074506873,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "4866b316-5008-4f10-b924-3d87d47062a7",
+      "name": "Injection standby",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stStart",
+      "events": [
+        "Low water level detected"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection operate"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -327.889829778341,
+        "y": 3.490314838613216,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "58e99429-587d-4fd9-9b6a-413536c5b1b1",
+      "name": "Injection start",
+      "desc": "",
+      "diagramName": "Test Diagram",
+      "stateType": "stStandard",
+      "events": [
+        "Injection blockage failure",
+        "Operator failed to respond low water level alert",
+        "Valve-driven overflow failure",
+        "Operator failed to respond high water level alert",
+        "Valve-driven dryout failure",
+        "Restart",
+        "24h mission time"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto dryout failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto dryout failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto overflow failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto overflow failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto dryout failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto heat exchage start"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto mission time up"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -514.231494776253,
+        "y": -225.7321363307821,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "7fac2239-34ee-4269-9a83-043f9a622f31",
+      "name": "Injection startup failed",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stKeyState",
+      "events": [
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection standby"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -30.644468874307506,
+        "y": 12.938941647463622,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "a090dfef-111d-48ba-8ee0-82b5ee95c7ce",
+      "name": "Low water level failed to respond",
+      "desc": "",
+      "diagramName": "Operator start",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 271.14424546247005,
+        "y": 553.9008395052895,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "61d27396-26f0-476c-8482-5d9c7bb2275f",
+      "name": "Low water level monitoring",
+      "desc": "",
+      "diagramName": "Operator start",
+      "stateType": "stStart",
+      "events": [
+        "Injection startup failed alert"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto low water level respond"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -64.77389165818983,
+        "y": 259.0418888637802,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "cdf080cc-6619-4586-9e25-0b0ade5ca0db",
+      "name": "Low water level responding",
+      "desc": "",
+      "diagramName": "Operator start",
+      "stateType": "stStandard",
+      "events": [
+        "Low water level respond",
+        "Low water level failed to respond",
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection operate"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto low water level failed to respond"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto low water level monitoring"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 257.215017245319,
+        "y": 173.0790641861911,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "c21329b7-92d6-4a61-b615-2c8aa76c9f5b",
+      "name": "Mission time up",
+      "desc": "",
+      "diagramName": "Test Diagram",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [
+        "goto terminate"
+      ],
+      "geometryInfo": {
+        "x": -829.6780877211822,
+        "y": 152.2505063530075,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "cdbc85b0-b566-4dec-9f41-da421a634146",
+      "name": "Overflow failure",
+      "desc": "",
+      "diagramName": "Test Diagram",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [
+        "goto terminate"
+      ],
+      "geometryInfo": {
+        "x": -161.40572754575373,
+        "y": -182.2004090915666,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "030dab02-77d6-4461-8f5a-683e89b0f04f",
+      "name": "Terminate",
+      "desc": "",
+      "diagramName": "Test Diagram",
+      "stateType": "stTerminal",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -392.7706452330019,
+        "y": 378.6601053077001,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "07a5dc2e-b52f-46a2-a9f9-b7b10360c8ae",
+      "name": "Valve-driven overflow failure",
+      "desc": "",
+      "diagramName": "Valve F045",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 332.5309273067628,
+        "y": 247.9743972850491,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "0aa094b1-1782-481c-a0f4-d614c0d665a4",
+      "name": "Valve fully open",
+      "desc": "",
+      "diagramName": "Valve F045",
+      "stateType": "stStart",
+      "events": [
+        "Valve severer clogged",
+        "Valve partially clogged"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto valve-driven overflow"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto valve-driven dryout"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "3b589ed5-6715-442b-92ba-3a70bab54269",
+      "name": "Valve-driven dryout failure",
+      "desc": "",
+      "diagramName": "Valve F045",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 352.0990091439144,
+        "y": 9.32712607003748,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    }
+  ],
+  "ActionList": [
+    {
+      "id": "621e81c7-d093-4f96-a960-8f257c1dd5df",
+      "name": "goto dryout failure",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Dryout failure",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "05aee31d-ac59-43c9-9a73-31d5bdd708e8",
+      "name": "goto excessive injection",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Excessive Injection",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "281e9efe-d6b2-41c4-8025-9261e524ca4c",
+      "name": "goto heat exchage start",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Heat exchange start",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "0d73f9bc-856d-4105-8279-f9c9634b8bbb",
+      "name": "goto high water level failed to respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level failed to respond",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "58d65417-52c4-4704-a801-18cce1cbcaf9",
+      "name": "goto high water level monitoring",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "5b63b301-bdc1-43b9-b0ed-0c8358da1016",
+      "name": "goto high water level respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level responding",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "f4eb5c22-ca8a-4fa8-96b2-732a41675526",
+      "name": "goto injection failed",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection failed",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "01d4f4b9-d9f8-4d0e-9ec6-6cc6b1585847",
+      "name": "goto injection operate",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection startup failed",
+          "prob": 0.003,
+          "failDesc": ""
+        },
+        {
+          "toState": "Injection operate",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "454dedf9-3377-4219-be83-a2ea3567cf9b",
+      "name": "goto injection standby",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection standby",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "7673f7cb-2de1-4b22-b790-d7f99c006bf3",
+      "name": "goto injection start",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection start",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "f900da90-bfb4-4fd3-93e1-9d4c96214e28",
+      "name": "goto injection startup failed",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection startup failed",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "af29e95e-d318-470a-8faf-2ccb5431d184",
+      "name": "goto low water level failed to respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level failed to respond",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "e53577ab-cc29-4825-9ae5-53012ad06a9f",
+      "name": "goto low water level monitoring",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "e2f63b3b-349b-4105-b58d-4fa82e025968",
+      "name": "goto low water level respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level responding",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "afe6d8d5-18be-4519-b836-4ff24de5e746",
+      "name": "goto mission time up",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Mission time up",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "0d000f7a-7d6e-436e-a1bb-55d4db04d476",
+      "name": "goto overflow failure",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Overflow failure",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "262450c9-8675-4bda-a449-d8fcc9d5e06a",
+      "name": "goto terminate",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Terminate",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "fbceab6e-ca8c-41d5-8d47-92d46d5fcb2b",
+      "name": "goto valve-driven overflow",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Valve-driven overflow failure",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "71a0d35f-6439-4b00-805c-354cb99eba74",
+      "name": "Injection startup alert",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "8593a458-2d59-4052-978c-e1bfe6de9b6d",
+      "name": "Injection stop alert",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "f174d0d9-fa4b-442f-8596-030f3eb8deac",
+      "name": "return to injection standby",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Excessive Injection",
+          "prob": 0.001,
+          "failDesc": ""
+        },
+        {
+          "toState": "Injection standby",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "dc8dd6c9-5352-4455-ba98-a339d2666609",
+      "name": "goto valve-driven dryout",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Valve-driven dryout failure",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ]
+    }
+  ],
+  "EventList": [
+    {
+      "id": "34a2cef9-89d9-418b-998b-856732681767",
+      "name": "24h mission time",
+      "desc": "",
+      "evType": "etTimer",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "time": "P1D",
+      "fromSimStart": true,
+      "persistent": true
+    },
+    {
+      "id": "4604ff66-f728-41fe-a4f1-43a403c5a8cb",
+      "name": "Begin a new cycle",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Heat exchange start"
+      ],
+      "evalEvOnStateEntry": false
+    },
+    {
+      "id": "ad597b85-49f6-4266-adc5-549b625d3f89",
+      "name": "Dryout",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Low water level failed to respond"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "id": "57bf972b-2707-4aa8-a726-1c55522decda",
+      "name": "Excessive injection",
+      "desc": "",
+      "evType": "etTimer",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "time": "P0DT1H26M"
+    },
+    {
+      "id": "fc10db25-f26f-4288-9986-938661fca0ed",
+      "name": "Excessive injection alert",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Excessive Injection"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "lambda": 0.05,
+      "lambdaTimeRate": "P1D",
+      "persistent": true,
+      "objType": "Event",
+      "required": false,
+      "id": "f72e1c83-14ee-41c4-a496-cf9170b4c624",
+      "evType": "etFailRate",
+      "name": "Flow limited",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "id": "8df0f068-a3e2-4d03-92fe-17cc1a071fb0",
+      "name": "Had failure",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": false,
+      "triggerStates": [
+        "Dryout failure",
+        "Overflow failure"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "time": "P0DT8M15S",
+      "objType": "Event",
+      "required": false,
+      "id": "cce66e33-0a69-4dac-8945-1d0ac894df0c",
+      "evType": "etTimer",
+      "name": "high water level failed to respond",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "distType": "dtLogNormal",
+      "persistent": false,
+      "parameters": [
+        {
+          "name": "Mean",
+          "value": 335.551,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Standard Deviation",
+          "value": 121.133,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Minimum",
+          "value": 29.955,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Maximum",
+          "value": 1098.36,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        }
+      ],
+      "dfltTimeRate": "trSeconds",
+      "objType": "Event",
+      "required": false,
+      "id": "8d080dff-db31-4d16-9beb-5a84d80f25a0",
+      "evType": "etDistribution",
+      "name": "high water level respond",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "id": "d79c0c41-e60e-4b77-9939-b49a3602a0fd",
+      "name": "Injection blockage failure",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Injection failed"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "id": "a6062d3f-56fd-4acd-9729-ba714669a1c1",
+      "name": "Injection startup failed",
+      "desc": "",
+      "evType": "etFailRate",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "lambda": 0.05,
+      "lambdaTimeRate": "P0DT5H",
+      "persistent": true
+    },
+    {
+      "id": "d7289a5c-fe38-49c5-a32d-b11d8bb03e81",
+      "name": "Injection startup failed alert",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Injection startup failed"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "id": "1b103146-be0a-45b9-befe-f66bd72ee3f5",
+      "name": "Low water level detected",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Injection start"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "time": "P0DT26M17S",
+      "objType": "Event",
+      "required": false,
+      "id": "afd3eb1d-f880-4471-9f6b-15d4fca54af9",
+      "evType": "etTimer",
+      "name": "Low water level failed to respond",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "distType": "dtLogNormal",
+      "persistent": false,
+      "parameters": [
+        {
+          "name": "Mean",
+          "value": 636.9,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Maximum",
+          "value": 2294.592,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Minimum",
+          "value": 57.365,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Standard Deviation",
+          "value": 506.452,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        }
+      ],
+      "dfltTimeRate": "trSeconds",
+      "objType": "Event",
+      "required": false,
+      "id": "5072e053-f5a4-4d25-bc95-3f23970d68c7",
+      "evType": "etDistribution",
+      "name": "Low water level respond",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "id": "268541b3-7f33-4b06-9be9-30fd7aa232cd",
+      "name": "No failure",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Dryout failure"
+      ]
+    },
+    {
+      "id": "63a0948a-ed02-4561-a9c2-6e3b567e7cc4",
+      "name": "Operator failed to respond high water level alert",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "High water level failed to respond"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "id": "ec883a2b-a94d-41d1-a9b8-8adbd5a232ed",
+      "name": "Operator failed to respond low water level alert",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Low water level failed to respond"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "id": "bca9cf00-a064-47e7-b041-67d6bb21b316",
+      "name": "Overflow",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": false,
+      "triggerStates": [
+        "High water level failed to respond",
+        "Valve-driven overflow failure"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "id": "f63fff7f-b4e4-4998-a078-631f31d689c5",
+      "name": "Restart",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Injection standby"
+      ],
+      "evalEvOnStateEntry": false
+    },
+    {
+      "distType": "dtNormal",
+      "persistent": false,
+      "parameters": [
+        {
+          "name": "Minimum",
+          "value": 4931.77,
+          "useVariable": false
+        },
+        {
+          "name": "Maximum",
+          "value": 74474.17,
+          "useVariable": false
+        },
+        {
+          "name": "Mean",
+          "value": 7132.85,
+          "useVariable": false
+        },
+        {
+          "name": "Standard Deviation",
+          "value": 4600.42,
+          "useVariable": false
+        }
+      ],
+      "dfltTimeRate": "trSeconds",
+      "objType": "Event",
+      "required": false,
+      "id": "8f8710d8-a71d-4ea1-812a-97a639ccc42c",
+      "evType": "etDistribution",
+      "name": "Target level reached",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "lambda": 0.008333333333,
+      "lambdaTimeRate": "P1D",
+      "onVarChange": "ocIgnore",
+      "persistent": true,
+      "objType": "Event",
+      "required": false,
+      "id": "22982b78-f735-4e2e-821e-348381ff3a3f",
+      "evType": "etFailRate",
+      "name": "Valve severer clogged",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "Valve-driven overflow failure"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": true,
+      "objType": "Event",
+      "required": false,
+      "id": "fa319f47-a649-4ef7-a328-60e1d097924c",
+      "evType": "etStateCng",
+      "name": "Valve-driven overflow failure",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "id": "94f95633-9ba4-49d0-97c3-c80708380ea1",
+      "name": "Water level less than 3m",
+      "desc": "",
+      "evType": "etTimer",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "time": "P0DT3H11M24S"
+    },
+    {
+      "lambda": 0.0016666666667,
+      "lambdaTimeRate": "P1D",
+      "objType": "Event",
+      "required": false,
+      "id": "e8603769-861d-4c09-9016-4dbc4b4d0831",
+      "evType": "etFailRate",
+      "name": "Valve partially clogged",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "Valve-driven dryout failure"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": true,
+      "objType": "Event",
+      "required": false,
+      "id": "10747f69-88bd-44bb-a29b-ca18f20df7ed",
+      "evType": "etStateCng",
+      "name": "Valve-driven dryout failure",
+      "desc": "",
+      "mainItem": true
+    }
+  ],
+  "LogicNodeList": [
+    {
+      "id": "2d691287-8451-4249-83f2-45e44f8824d1",
+      "name": "Injection start system",
+      "desc": "",
+      "gateType": "gtOr",
+      "compChildren": [
+        {
+          "diagramName": "Injection"
+        },
+        {
+          "diagramName": "Operator start"
+        },
+        {
+          "diagramName": "Valve F045"
+        }
+      ],
+      "gateChildren": [],
+      "objType": "LogicNode",
+      "isRoot": false
+    },
+    {
+      "id": "e20e00b9-f122-401d-b27b-66de7a10d3de",
+      "name": "Injection stop system",
+      "desc": "",
+      "gateType": "gtOr",
+      "compChildren": [],
+      "gateChildren": [],
+      "objType": "LogicNode",
+      "isRoot": false
+    }
+  ],
+  "VariableList": [
+    {
+      "name": "current_h_hxp",
+      "varScope": "gtGlobal",
+      "value": 3.93,
+      "type": "double",
+      "objType": "Variable",
+      "id": "85de2a12-0e54-417d-9cff-847505a1048a",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "current_h_op",
+      "varScope": "gtGlobal",
+      "value": 3.93,
+      "type": "double",
+      "objType": "Variable",
+      "id": "deb47f5d-a8cf-49b4-aba6-9601fb5782d2",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "Current_injection_flow",
+      "varScope": "gtGlobal",
+      "value": "10",
+      "type": "double",
+      "objType": "Variable",
+      "id": "d08ef43d-30c2-4dc6-a49d-3d1741f90c75",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "current_time",
+      "varScope": "gtGlobal",
+      "value": 0,
+      "type": "double",
+      "objType": "Variable",
+      "id": "c3c7491a-68c3-4326-a2b7-0e3bf253ddb7",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "current_valve_open",
+      "varScope": "gtGlobal",
+      "value": "1",
+      "type": "double",
+      "objType": "Variable",
+      "id": "b306737c-1aad-4f33-a7d1-dd243a7f0ab5",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "event_type",
+      "varScope": "gtGlobal",
+      "value": 0,
+      "type": "double",
+      "objType": "Variable",
+      "id": "3d448adb-1e70-464f-b723-29eafbf697e6",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "injection_flag",
+      "varScope": "gtGlobal",
+      "value": 0,
+      "type": "double",
+      "objType": "Variable",
+      "id": "84b67b5a-6d90-49cd-aec7-6ab64e3741f9",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "max_duration",
+      "varScope": "gtGlobal",
+      "value": "86400",
+      "type": "double",
+      "objType": "Variable",
+      "id": "794e1d46-04b7-4fdb-a4d0-4750708a5db4",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "python_path",
+      "varScope": "gtGlobal",
+      "value": "",
+      "type": "string",
+      "objType": "Variable",
+      "id": "1a943b59-3d80-43f0-a40f-4e3b97f7b40d",
+      "desc": "",
+      "resetOnRuns": true
+    },
+    {
+      "name": "script_path",
+      "varScope": "gtGlobal",
+      "value": "",
+      "type": "string",
+      "objType": "Variable",
+      "id": "dbaae069-9437-4a29-9ccd-1f3951e416a3",
+      "desc": "",
+      "resetOnRuns": true
+    }
+  ],
+  "ExtSimList": [],
+  "objType": "EMRALD_Model",
+  "emraldVersion": 3.3,
+  "versionHistory": [],
+  "templates": [],
+  "multiThreadInfo": {
+    "ToCopyForRefs": [],
+    "AssignedTime": "2026-04-10T00:33:21.3494318+08:00"
+  }
+}
