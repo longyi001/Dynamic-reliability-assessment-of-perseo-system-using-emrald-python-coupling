@@ -1,0 +1,1806 @@
+{
+  "id": "089125fb-7bb2-420e-bd6d-ca6feb349389",
+  "name": "Passive Coolant System",
+  "desc": "",
+  "version": 1,
+  "DiagramList": [
+    {
+      "id": "2e48fe19-d6df-4727-ba6e-4e285de6ac08",
+      "name": "Injection",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "Injection standby",
+        "Injection capacity below reference boundary",
+        "Injection operate",
+        "Injection failed to stop on demand",
+        "Injection failed to start on demand"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "43aa2c83-c9b9-46f9-8950-cd8111acf46c",
+      "name": "Operator start",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "Low water level responding",
+        "Low water level monitoring",
+        "Low water level failed to respond"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "47a92f07-815c-4f20-b5bd-eeebab235de6",
+      "name": "Operator stop",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "High water level monitoring",
+        "High water level responding",
+        "High water level failed to respond"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "f3c0e52c-914c-4595-9abc-71969d6f3754",
+      "name": "PERSEO Mission Response Diagram",
+      "desc": "",
+      "diagramType": "dtMulti",
+      "diagramLabel": "Plant",
+      "states": [
+        "Terminate",
+        "Mission time up",
+        "OP high-level functional failure",
+        "Heat exchange start",
+        "Injection start",
+        "HXP low-level functional failure",
+        "Heat exchanger running"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    },
+    {
+      "id": "12bc7245-18e0-492b-965f-7ce4f2b7105d",
+      "name": "Valve F045",
+      "desc": "",
+      "diagramType": "dtSingle",
+      "diagramLabel": "Component",
+      "states": [
+        "F045 available",
+        "F045 OP-high-level reference region",
+        "F045 OP-low-level reference region"
+      ],
+      "required": false,
+      "objType": "Diagram"
+    }
+  ],
+  "StateList": [
+    {
+      "id": "bae0d2b0-9491-4888-ade0-74c827127c0e",
+      "name": "HXP low-level functional failure",
+      "desc": "",
+      "diagramName": "PERSEO Mission Response Diagram",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [
+        "Stop simulation",
+        "goto terminate"
+      ],
+      "geometryInfo": {
+        "x": -215.27629974926217,
+        "y": 50.42196691946137,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "c62db303-db2e-4fe2-9cc6-f8b50cefac8a",
+      "name": "Injection failed to stop on demand",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stKeyState",
+      "events": [
+        "OP high-level functional boundary reached",
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto overflow failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection standby"
+          ]
+        }
+      ],
+      "immediateActions": [
+        "Injection stop alert"
+      ],
+      "geometryInfo": {
+        "x": 146.40930286786244,
+        "y": 341.99757442284164,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "2336c79e-0dbd-4acd-be35-22e56bf42aa3",
+      "name": "Heat exchange start",
+      "desc": "",
+      "diagramName": "PERSEO Mission Response Diagram",
+      "stateType": "stStart",
+      "events": [
+        "HXP injection start threshold reached",
+        "HXP low-level functional boundary reached",
+        "OP high-level functional boundary reached",
+        "24h mission time"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection start"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto dryout failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto overflow failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto mission time up"
+          ]
+        }
+      ],
+      "immediateActions": [
+        "Start simulation"
+      ],
+      "geometryInfo": {
+        "x": -1049.1934693726143,
+        "y": -144.35552586513003,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "585f8ab5-c358-4053-885f-0eca8b4f3510",
+      "name": "Heat exchanger running",
+      "desc": "",
+      "diagramName": "PERSEO Mission Response Diagram",
+      "stateType": "stStandard",
+      "events": [
+        "HXP injection start threshold reached",
+        "HXP low-level functional boundary reached",
+        "OP high-level functional boundary reached",
+        "24h mission time"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection start"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto dryout failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto overflow failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto mission time up"
+          ]
+        }
+      ],
+      "immediateActions": [
+        "Reset start request",
+        "Reset stop request"
+      ],
+      "geometryInfo": {
+        "x": -777.0001114223023,
+        "y": -251.83005849599223,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "6f1242ba-2f97-4f45-bcc4-5cc51ad063f6",
+      "name": "High water level failed to respond",
+      "desc": "",
+      "diagramName": "Operator stop",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -344.177534117704,
+        "y": 99.6445943966163,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "4cb60e81-b08d-41f3-a956-f122874ae562",
+      "name": "High water level monitoring",
+      "desc": "",
+      "diagramName": "Operator stop",
+      "stateType": "stStart",
+      "events": [
+        "Automatic stop failure alarm"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto high water level respond"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -338.4335999999999,
+        "y": -141.71679999999995,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "7d533be8-da4f-4526-882b-1a9efdc7d2c4",
+      "name": "High water level responding",
+      "desc": "",
+      "diagramName": "Operator stop",
+      "stateType": "stStandard",
+      "events": [
+        "Manual stop response completed",
+        "OP high-level functional boundary reached",
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection standby"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto high water level failed to respond"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto high water level monitoring"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -59.994524815378384,
+        "y": -122.59341720961145,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "e3638cf2-3e05-4f49-860c-d9395b8d532a",
+      "name": "Injection capacity below reference boundary",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stKeyState",
+      "events": [
+        "OP injection stop threshold reached"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "return to injection standby"
+          ]
+        }
+      ],
+      "immediateActions": [
+        "Injection true",
+        "injection_state"
+      ],
+      "geometryInfo": {
+        "x": 260,
+        "y": 1,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "7095bc56-d069-49f0-b523-acd6df32480d",
+      "name": "Injection operate",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stStandard",
+      "events": [
+        "OP injection stop threshold reached",
+        "Injection capacity below reference boundary detected"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "return to injection standby"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection capacity below reference boundary"
+          ]
+        }
+      ],
+      "immediateActions": [
+        "Injection true",
+        "injection_state"
+      ],
+      "geometryInfo": {
+        "x": -297.0860752104014,
+        "y": 321.35221025169096,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "aa5f37f3-c49b-4dbc-9b94-50970ab82fc1",
+      "name": "Injection standby",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stStart",
+      "events": [
+        "Low water level detected"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection operate"
+          ]
+        }
+      ],
+      "immediateActions": [
+        "Injection false",
+        "injection_state"
+      ],
+      "geometryInfo": {
+        "x": -327.889829778341,
+        "y": 3.490314838613216,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "25cac483-2108-4204-82ee-0f22ce18e7fc",
+      "name": "Injection start",
+      "desc": "",
+      "diagramName": "PERSEO Mission Response Diagram",
+      "stateType": "stStandard",
+      "events": [
+        "HXP low-level functional boundary reached",
+        "OP high-level functional boundary reached",
+        "Restart",
+        "24h mission time"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto dryout failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto overflow failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto heat exchage running"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto mission time up"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -510.8141407068979,
+        "y": -138.3579071719996,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "14b1f79c-b946-4dda-9f5a-2a051ccc52f8",
+      "name": "Injection failed to start on demand",
+      "desc": "",
+      "diagramName": "Injection",
+      "stateType": "stKeyState",
+      "events": [
+        "HXP low-level functional boundary reached",
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto dryout failure"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection standby"
+          ]
+        }
+      ],
+      "immediateActions": [
+        "Injection startup alert"
+      ],
+      "geometryInfo": {
+        "x": -37.22494362140151,
+        "y": 7.674561849788432,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "9668f31e-200a-449e-9a06-d5e83ffe3f4c",
+      "name": "Low water level failed to respond",
+      "desc": "",
+      "diagramName": "Operator start",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 237.49010125780705,
+        "y": 411.91353989068546,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "15014513-18d5-44b9-9e7d-78fb824d64c2",
+      "name": "Low water level monitoring",
+      "desc": "",
+      "diagramName": "Operator start",
+      "stateType": "stStart",
+      "events": [
+        "Automatic start failure alarm"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto low water level respond"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -64.77389165818983,
+        "y": 259.0418888637802,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "4ea61ad2-0da0-463c-b4e7-c23e0e40d8bb",
+      "name": "Low water level responding",
+      "desc": "",
+      "diagramName": "Operator start",
+      "stateType": "stStandard",
+      "events": [
+        "Manual start response completed",
+        "HXP low-level functional boundary reached",
+        "Begin a new cycle"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto injection operate again"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto low water level failed to respond"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto low water level monitoring"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 228.37332689871664,
+        "y": 35.54341541249096,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "2e3e6242-f206-4bb1-a0d2-80658b13f8fb",
+      "name": "Mission time up",
+      "desc": "",
+      "diagramName": "PERSEO Mission Response Diagram",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [
+        "Stop simulation",
+        "goto terminate"
+      ],
+      "geometryInfo": {
+        "x": -760.1764265587285,
+        "y": 220.32563344057138,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "0aeb6bd4-d7d0-41a7-a9f2-2562c35315d7",
+      "name": "OP high-level functional failure",
+      "desc": "",
+      "diagramName": "PERSEO Mission Response Diagram",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [
+        "Stop simulation",
+        "goto terminate"
+      ],
+      "geometryInfo": {
+        "x": -217.74000469345475,
+        "y": -183.72295712258554,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "879615af-f762-4854-b102-58c87bd7948f",
+      "name": "Terminate",
+      "desc": "",
+      "diagramName": "PERSEO Mission Response Diagram",
+      "stateType": "stTerminal",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": -466.22000959897946,
+        "y": 272.053054425954,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "Ignore"
+    },
+    {
+      "id": "b26eb917-f0ad-4fe3-80e3-7b4828a4b573",
+      "name": "F045 OP-high-level reference region",
+      "desc": "",
+      "diagramName": "Valve F045",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 288.41042705422325,
+        "y": 159.13073584143362,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    },
+    {
+      "id": "21d4e805-d1e4-48cf-9852-c434d8a6eaa0",
+      "name": "F045 available",
+      "desc": "",
+      "diagramName": "Valve F045",
+      "stateType": "stStart",
+      "events": [
+        "F045 OP-high-level reference-region condition",
+        "F045 HXP-low-level reference-region condition"
+      ],
+      "eventActions": [
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto F045 OP-high-level reference region"
+          ]
+        },
+        {
+          "moveFromCurrent": true,
+          "actions": [
+            "goto F045 OP-low-level reference region"
+          ]
+        }
+      ],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "True"
+    },
+    {
+      "id": "a8980d6d-0b29-4a6e-9340-b9380aee5f6d",
+      "name": "F045 OP-low-level reference region",
+      "desc": "",
+      "diagramName": "Valve F045",
+      "stateType": "stKeyState",
+      "events": [],
+      "eventActions": [],
+      "immediateActions": [],
+      "geometryInfo": {
+        "x": 285.1256932431235,
+        "y": -21.843511300754457,
+        "width": 0,
+        "height": 0
+      },
+      "required": false,
+      "objType": "State",
+      "defaultSingleStateValue": "False"
+    }
+  ],
+  "ActionList": [
+    {
+      "id": "7d89262c-96a1-4ba8-a828-ab098bff71e7",
+      "name": "goto dryout failure",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "HXP low-level functional failure",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "c24042e5-1f7b-4ff5-9b82-7bdacd147721",
+      "name": "goto heat exchage running",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Heat exchanger running",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "8ef283db-f13b-4353-ba24-54f99ed8c07f",
+      "name": "goto high water level failed to respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level failed to respond",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "e6af0bf4-8402-4bd3-9197-f5f7f9acd3ba",
+      "name": "goto high water level monitoring",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "7e099c3d-4812-40be-b0aa-12ce6012f220",
+      "name": "goto high water level respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level responding",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "c4b0f2ea-1d45-4be6-8c37-4deb7a4d5deb",
+      "name": "goto injection capacity below reference boundary",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection capacity below reference boundary",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "1b2a20a6-2d1b-465b-8ff8-c83c4b8616ea",
+      "name": "goto injection operate",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection failed to start on demand",
+          "prob": 0.003,
+          "failDesc": ""
+        },
+        {
+          "toState": "Injection operate",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "9f702b13-9a3b-4597-a6b9-af6c7ad28b3b",
+      "name": "goto injection operate again",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection operate",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "0fb9f263-2c9e-413f-be2b-248ab4673a36",
+      "name": "goto injection standby",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection standby",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "96c6f977-bc47-463c-aee5-8820474c0158",
+      "name": "goto injection start",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection start",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "3f772a8e-4bfd-4ac3-9b7f-cdf3e2a6b4a9",
+      "name": "goto injection startup failed",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection failed to start on demand",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "8444d061-b26d-4538-b0b5-0e63e2f2f18a",
+      "name": "goto low water level failed to respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level failed to respond",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "58c24210-6c47-4977-8e70-a15a45fc9e3b",
+      "name": "goto low water level monitoring",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "a4399a5d-8bf6-4fae-8584-8c914c69520b",
+      "name": "goto low water level respond",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level responding",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "94f48312-73ec-445e-b4dd-7c08812f302a",
+      "name": "goto mission time up",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Mission time up",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "17367e8b-a297-4302-b7db-c07b99fa845a",
+      "name": "goto overflow failure",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "OP high-level functional failure",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "d705f116-8373-43f1-9bb3-6c7052661775",
+      "name": "goto terminate",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Terminate",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "67f96497-f29f-4330-bcd3-6f428774c4e6",
+      "name": "goto F045 OP-high-level reference region",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "F045 OP-high-level reference region",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "773a0177-7305-4dc1-9227-cc25b80721da",
+      "name": "Injection false",
+      "desc": "",
+      "actType": "atCngVarVal",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "codeVariables": [
+        "injection_state"
+      ],
+      "variableName": "injection_state",
+      "scriptCode": "return false;"
+    },
+    {
+      "id": "b5525c64-3779-4ee1-9566-7afad8a908c9",
+      "name": "Injection startup alert",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Low water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "8af76087-4d72-4fba-a27d-a207aa29b66c",
+      "name": "Injection stop alert",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "High water level monitoring",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "513dd83c-ad1d-4c55-8c77-43b2fe8a4ea9",
+      "name": "Injection true",
+      "desc": "",
+      "actType": "atCngVarVal",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "codeVariables": [
+        "injection_state"
+      ],
+      "variableName": "injection_state",
+      "scriptCode": "return true;"
+    },
+    {
+      "id": "e1c14b84-0f9a-4426-9cfb-c017fe3d39f7",
+      "name": "injection_state",
+      "desc": "",
+      "actType": "at3DSimMsg",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "sim3DMessage": "atCompModify",
+      "extSim": "Thermal-hydralic",
+      "sim3DVariable": "injection_state"
+    },
+    {
+      "id": "aa98b20c-598a-41f5-bf51-bc0de68de636",
+      "name": "Reset start request",
+      "desc": "",
+      "actType": "atCngVarVal",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "codeVariables": [
+        "Start_injection_request"
+      ],
+      "variableName": "Start_injection_request",
+      "scriptCode": "return false;"
+    },
+    {
+      "id": "290b5817-3b1f-4f42-9961-7ccedd05c689",
+      "name": "Reset stop request",
+      "desc": "",
+      "actType": "atCngVarVal",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "codeVariables": [
+        "Stop_injection_request"
+      ],
+      "variableName": "Stop_injection_request",
+      "scriptCode": "return false;"
+    },
+    {
+      "id": "8aaef46b-075f-4823-b58a-c73279b4db91",
+      "name": "return to injection standby",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "Injection standby",
+          "prob": 0.999,
+          "failDesc": ""
+        },
+        {
+          "toState": "Injection failed to stop on demand",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ],
+      "mutExcl": true
+    },
+    {
+      "id": "d85df8c6-65ac-47f7-a52d-7ed1fc68fcf6",
+      "name": "Start simulation",
+      "desc": "",
+      "actType": "at3DSimMsg",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "sim3DMessage": "atOpenSim",
+      "extSim": "Thermal-hydralic",
+      "simEndTime": "P1DT1S"
+    },
+    {
+      "id": "91656e06-8ea0-43f1-a9a4-41a259981d36",
+      "name": "Stop simulation",
+      "desc": "",
+      "actType": "at3DSimMsg",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "sim3DMessage": "atCancelSim",
+      "extSim": "Thermal-hydralic"
+    },
+    {
+      "id": "b45c18d6-f7b2-482a-aa76-a3bc86708ed0",
+      "name": "goto F045 OP-low-level reference region",
+      "desc": "",
+      "actType": "atTransition",
+      "mainItem": true,
+      "objType": "Action",
+      "required": false,
+      "newStates": [
+        {
+          "toState": "F045 OP-low-level reference region",
+          "prob": -1,
+          "failDesc": ""
+        }
+      ]
+    }
+  ],
+  "EventList": [
+    {
+      "fromSimStart": true,
+      "time": "P1D",
+      "persistent": true,
+      "objType": "Event",
+      "required": false,
+      "id": "8474d86b-9439-4289-804b-8b993f9a11a7",
+      "evType": "etTimer",
+      "name": "24h mission time",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "Heat exchanger running"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": false,
+      "objType": "Event",
+      "required": false,
+      "id": "fa2d3b79-486a-485f-94d3-9e3cae111526",
+      "evType": "etStateCng",
+      "name": "Begin a new cycle",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "code": "return Dryout_failure == true;",
+      "varNames": [
+        "Dryout_failure"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "47457a15-1101-4594-b706-3df4dafec344",
+      "evType": "etVarCond",
+      "name": "HXP low-level functional boundary reached",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "Injection failed to stop on demand"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": true,
+      "objType": "Event",
+      "required": false,
+      "id": "01342665-6d2b-4db4-934b-04ede489dcbd",
+      "evType": "etStateCng",
+      "name": "Automatic stop failure alarm",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "code": "return injection_capacity < 3.9375;",
+      "varNames": [
+        "injection_capacity"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "ed902c8e-3bc6-42ce-8196-8bfeab6c0853",
+      "evType": "etVarCond",
+      "name": "Injection capacity below reference boundary detected",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "time": "P0DT8M15S",
+      "objType": "Event",
+      "required": false,
+      "id": "beef2c29-178b-4c82-a8b0-2c8057fad96d",
+      "evType": "etTimer",
+      "name": "Manual stop response deadline reached",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "distType": "dtLogNormal",
+      "persistent": false,
+      "parameters": [
+        {
+          "name": "Mean",
+          "value": 5.754523,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Standard Deviation",
+          "value": 0.35,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Minimum",
+          "value": 29.955,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Maximum",
+          "value": 1098.36,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        }
+      ],
+      "dfltTimeRate": "trSeconds",
+      "objType": "Event",
+      "required": false,
+      "id": "f6e1eb05-9a4c-4ff3-9f43-95b2edc646e7",
+      "evType": "etDistribution",
+      "name": "Manual stop response completed",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "Injection capacity below reference boundary"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": true,
+      "objType": "Event",
+      "required": false,
+      "id": "6475e75a-cdca-42a5-b2f8-916599e206a8",
+      "evType": "etStateCng",
+      "name": "Injection blockage failure",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "Injection failed to start on demand"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": true,
+      "objType": "Event",
+      "required": false,
+      "id": "6f689547-23af-496e-8909-bd6652c5e680",
+      "evType": "etStateCng",
+      "name": "Automatic start failure alarm",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "code": "return Start_injection_request == true;",
+      "varNames": [
+        "Start_injection_request"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "15518b54-9ede-4b6c-bf00-4ca57ca3bceb",
+      "evType": "etVarCond",
+      "name": "Low water level detected",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "time": "P0DT26M17S",
+      "objType": "Event",
+      "required": false,
+      "id": "7a85b245-3127-4fce-9da4-c39ff71d258f",
+      "evType": "etTimer",
+      "name": "Manual start response deadline reached",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "distType": "dtLogNormal",
+      "persistent": false,
+      "parameters": [
+        {
+          "name": "Mean",
+          "value": 6.211613,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Maximum",
+          "value": 2294.592,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Minimum",
+          "value": 57.365,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        },
+        {
+          "name": "Standard Deviation",
+          "value": 0.7,
+          "timeRate": "trSeconds",
+          "useVariable": false
+        }
+      ],
+      "dfltTimeRate": "trSeconds",
+      "objType": "Event",
+      "required": false,
+      "id": "30f1596c-8554-4619-8b48-9bce2d6ea72d",
+      "evType": "etDistribution",
+      "name": "Manual start response completed",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "id": "e1338e8a-055a-44a0-a1d1-fdfcf6ca0bf3",
+      "name": "Operator failed to respond high water level alert",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "High water level failed to respond"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "id": "a52a3bef-0b1d-4baa-a159-2c2b70886a47",
+      "name": "Operator failed to respond low water level alert",
+      "desc": "",
+      "evType": "etStateCng",
+      "mainItem": true,
+      "required": false,
+      "objType": "Event",
+      "ifInState": true,
+      "allItems": true,
+      "triggerStates": [
+        "Low water level failed to respond"
+      ],
+      "evalEvOnStateEntry": true
+    },
+    {
+      "code": "return Overflow_failure == true;",
+      "varNames": [
+        "Overflow_failure"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "3c751542-b342-4f76-a709-40c785b27d31",
+      "evType": "etVarCond",
+      "name": "OP high-level functional boundary reached",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "Injection operate"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": false,
+      "objType": "Event",
+      "required": false,
+      "id": "d41811c2-dcda-4863-a3ee-568a71c28a65",
+      "evType": "etStateCng",
+      "name": "Restart",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "code": "return Stop_injection_request == true;",
+      "varNames": [
+        "Stop_injection_request"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "9eb7d5d1-fcce-4d74-8c52-8cc27161eec1",
+      "evType": "etVarCond",
+      "name": "OP injection stop threshold reached",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "code": "return valve_open_ratio < 0.05;",
+      "varNames": [
+        "valve_open_ratio"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "fdda02d4-58be-4d59-b5f7-acbdd21b3300",
+      "evType": "etVarCond",
+      "name": "F045 OP-high-level reference-region condition",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "F045 OP-high-level reference region"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": true,
+      "objType": "Event",
+      "required": false,
+      "id": "d41ae272-7cd5-46a7-948e-495fb70817e6",
+      "evType": "etStateCng",
+      "name": "F045 OP-high-level reference region",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "code": "return Start_injection_request == true;",
+      "varNames": [
+        "Start_injection_request"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "db0ee2b8-b10f-4fb7-8b22-86fc556c80dd",
+      "evType": "etVarCond",
+      "name": "HXP injection start threshold reached",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "code": "return valve_open_ratio >=0.05 && valve_open_ratio < 0.06;",
+      "varNames": [
+        "valve_open_ratio"
+      ],
+      "objType": "Event",
+      "required": false,
+      "id": "4adfff84-fd85-459a-9e33-a359f38d89d6",
+      "evType": "etVarCond",
+      "name": "F045 HXP-low-level reference-region condition",
+      "desc": "",
+      "mainItem": true
+    },
+    {
+      "ifInState": true,
+      "triggerStates": [
+        "F045 OP-low-level reference region"
+      ],
+      "allItems": true,
+      "evalEvOnStateEntry": true,
+      "objType": "Event",
+      "required": false,
+      "id": "ae3cb2af-f59d-49bf-9662-63a4f1a5ab14",
+      "evType": "etStateCng",
+      "name": "F045 HXP-low-level reference region",
+      "desc": "",
+      "mainItem": true
+    }
+  ],
+  "LogicNodeList": [
+    {
+      "id": "155c9c37-21d4-49bf-8704-8928e20a2e8e",
+      "name": "Injection start system",
+      "desc": "",
+      "gateType": "gtOr",
+      "compChildren": [
+        {
+          "diagramName": "Injection"
+        },
+        {
+          "diagramName": "Operator start"
+        },
+        {
+          "diagramName": "Valve F045"
+        }
+      ],
+      "gateChildren": [],
+      "objType": "LogicNode",
+      "isRoot": false
+    },
+    {
+      "id": "3aee3953-8721-48ad-b362-a877a964fa0e",
+      "name": "Injection stop system",
+      "desc": "",
+      "gateType": "gtOr",
+      "compChildren": [],
+      "gateChildren": [],
+      "objType": "LogicNode",
+      "isRoot": false
+    }
+  ],
+  "VariableList": [
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "current_h_hxp",
+      "objType": "Variable",
+      "id": "0601f69d-515b-4b90-b722-013086a3a1ed",
+      "type": "double",
+      "name": "current_h_hxp",
+      "desc": "",
+      "value": "3.93",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "current_h_op",
+      "objType": "Variable",
+      "id": "603032f5-6dd0-4667-9dd3-aab1b70c8645",
+      "type": "double",
+      "name": "current_h_op",
+      "desc": "",
+      "value": "3.93",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "current_time",
+      "objType": "Variable",
+      "id": "af6ce7fd-903a-4a9f-8d68-24516b5e36ac",
+      "type": "double",
+      "name": "current_time",
+      "desc": "",
+      "value": "0",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": false,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "dryout_failure",
+      "objType": "Variable",
+      "id": "142e84d4-2880-4c41-aa48-d62522416388",
+      "type": "bool",
+      "name": "Dryout_failure",
+      "desc": "",
+      "value": "false",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": false,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "injection_capacity",
+      "objType": "Variable",
+      "id": "18de156f-e3c2-4ed3-a3ae-2064373330c6",
+      "type": "double",
+      "name": "injection_capacity",
+      "desc": "",
+      "value": "10",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "injection_state",
+      "objType": "Variable",
+      "id": "72f88e41-c092-404e-b4ee-f7faf4c3b52b",
+      "type": "bool",
+      "name": "injection_state",
+      "desc": "",
+      "value": "false",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": false,
+      "monitorInSim": false,
+      "cumulativeStats": false,
+      "objType": "Variable",
+      "id": "37823e12-9fa1-4907-8198-a8429f42544c",
+      "type": "double",
+      "name": "max_duration",
+      "desc": "",
+      "value": "86400",
+      "varScope": "gtGlobal"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": false,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "overflow_failure",
+      "objType": "Variable",
+      "id": "f265d017-6b37-403c-b841-6b739b211dc5",
+      "type": "bool",
+      "name": "Overflow_failure",
+      "desc": "",
+      "value": "false",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "start_injection_request",
+      "objType": "Variable",
+      "id": "9673755b-c8c0-4e03-82c7-d1f0bbdf83a8",
+      "type": "bool",
+      "name": "Start_injection_request",
+      "desc": "",
+      "value": "false",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": true,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "stop_injection_request",
+      "objType": "Variable",
+      "id": "79388839-1ecc-4b38-82b7-f41de245d473",
+      "type": "bool",
+      "name": "Stop_injection_request",
+      "desc": "",
+      "value": "false",
+      "varScope": "gt3DSim"
+    },
+    {
+      "resetOnRuns": true,
+      "canMonitor": true,
+      "monitorInSim": true,
+      "cumulativeStats": true,
+      "inVariable": true,
+      "outVariable": false,
+      "extSim": "Thermal-hydralic",
+      "sim3DId": "valve_open_ratio",
+      "objType": "Variable",
+      "id": "5ea50cf0-7916-4991-9cc2-e3fd555a1c34",
+      "type": "double",
+      "name": "valve_open_ratio",
+      "desc": "",
+      "value": "1",
+      "varScope": "gt3DSim"
+    }
+  ],
+  "ExtSimList": [
+    {
+      "id": "e5300f3d-b319-4de9-a857-4c769d703864",
+      "name": "Thermal-hydralic",
+      "resourceName": "perseo - python",
+      "objType": "ExtSim"
+    }
+  ],
+  "objType": "EMRALD_Model",
+  "emraldVersion": 3.3,
+  "versionHistory": [],
+  "templates": [],
+  "multiThreadInfo": {
+    "ToCopyForRefs": [],
+    "AssignedTime": "2026-04-10T00:33:21.3494318+08:00"
+  }
+}
